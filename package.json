@@ -1,0 +1,32 @@
+{
+  "name": "evenhour",
+  "description": "Where the sun and the moon are right now, and when they rise and set, wherever you are. A quiet pixel sky.",
+  "private": true,
+  "license": "MIT",
+  "repository": "github:perkrlsn/evenhour",
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "shards": "node scripts/build-shards.ts",
+    "dev": "pnpm shards && vite",
+    "build": "pnpm shards && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build:cities": "node scripts/build-cities.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource/silkscreen": "^5.3.0",
+    "@fontsource/tiny5": "^5.3.0",
+    "@photostructure/tz-lookup": "^11.8.0"
+  }
+}

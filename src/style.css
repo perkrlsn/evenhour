@@ -1,0 +1,139 @@
+/* Pixel type (self-hosted OFL via @fontsource, bundled by Vite): Silkscreen for headers, times and the clock;
+   Tiny5 for names and prose. font-display: block, and every dynamic text sits in a fixed-size box, so a font
+   arriving late can never move anything (zero layout shift). */
+@font-face { font-family: 'Silkscreen'; font-style: normal; font-weight: 400; font-display: block;
+  src: url('../node_modules/@fontsource/silkscreen/files/silkscreen-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Silkscreen'; font-style: normal; font-weight: 400; font-display: block;
+  src: url('../node_modules/@fontsource/silkscreen/files/silkscreen-latin-ext-400-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Tiny5'; font-style: normal; font-weight: 400; font-display: block;
+  src: url('../node_modules/@fontsource/tiny5/files/tiny5-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Tiny5'; font-style: normal; font-weight: 400; font-display: block;
+  src: url('../node_modules/@fontsource/tiny5/files/tiny5-latin-ext-400-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+:root {
+  --font-pixel: 'Silkscreen', ui-monospace, Menlo, monospace;
+  --font-text: 'Tiny5', ui-monospace, Menlo, monospace;
+  /* sky-driven colours, set from JS every minute */
+  --fg: #eef0ff; --dim: #aab0d6; --line: #eef0ff;
+  --panel-bg: #060914; --panel-solid: #11162b; --panel-fg: #eef0ff; --panel-dim: #aab0d6; --panel-border: #2c3354; --panel-field: #151a31; --panel-hover: #1d2340; --panel-input-border: #6f789f; --panel-err: #ffb4a2; --cog: #aab0d6;
+  /* sizes: multiples of 8 keep pixel fonts crisp. Phones first; larger tiers and the short-landscape tier override below. */
+  --hf: 0.58;               /* where the horizon sits, as a fraction of the page height: mirrors horizonFraction() in scene.ts */
+  --vh: 100%;               /* the page height; an installed app uses the large viewport (below) */
+  --t-clock: 40px; --t-time: 24px; --t-label: 8px; --t-place: 16px; --t-prose: 16px;
+  --gap: 28px; --icon: 22px; --measure: 640px;
+}
+/* Height tiers (also mirrored by horizonFraction): shorter viewports lift the horizon so the readout always fits. */
+@media (max-height: 820px) { :root { --hf: 0.5; } }
+@media (max-height: 640px) and (max-width: 560px) { :root { --t-clock: 32px; --t-time: 16px; --gap: 20px; } .date { display: none; } } /* small phones */
+@media (min-width: 700px) and (min-height: 700px) { :root { --t-clock: 56px; --t-time: 32px; --t-label: 16px; --t-place: 24px; --gap: 36px; } }
+@media (min-width: 1400px) and (min-height: 1000px) { :root { --t-clock: 64px; --t-time: 40px; --t-label: 16px; --t-place: 24px; --t-prose: 24px; --gap: 44px; --icon: 33px; --measure: 760px; } }
+@media (min-width: 2000px) and (min-height: 1200px) { :root { --t-clock: 96px; --t-time: 56px; --t-label: 24px; --t-place: 32px; --t-prose: 32px; --gap: 56px; --icon: 44px; --measure: 1000px; } }
+@media (max-height: 520px) { :root { --hf: 0.4; --t-clock: 32px; --t-time: 16px; --t-label: 8px; --t-place: 16px; --gap: 18px; } .date { display: none; } }
+
+* { box-sizing: border-box; }
+/* An installed iOS app can report a window shorter than the screen (a blank strip where the browser toolbar would be). In standalone mode the page and the canvas use the large viewport instead. */
+@media (display-mode: standalone) { :root { --vh: 100lvh; } }
+#vh-probe { position: fixed; top: 0; left: 0; width: 1px; height: var(--vh); visibility: hidden; pointer-events: none; } /* measured by the script: the real page height */
+html { background: #1b2250; } /* a dark sky before any script runs: no white flash when the installed app launches */
+html, body { margin: 0; height: 100%; overflow: hidden; color: var(--fg); font-family: var(--font-text); }
+button { font-family: inherit; }
+
+#sky { position: fixed; top: 0; left: 0; width: 100%; height: var(--vh); image-rendering: pixelated; }
+
+/* ---- readout: under the horizon ---- */
+.readout { position: fixed; left: 0; right: 0; top: calc(var(--hf) * var(--vh) + var(--gap)); display: flex; flex-direction: column; align-items: center; padding: 0 max(16px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left)); color: var(--fg); }
+.readout > * { width: min(100%, var(--measure)); }
+.place { margin: 0; height: 1.5em; line-height: 1.5em; font-size: var(--t-place); text-align: center; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clock { margin: .15em 0 0; height: 1.25em; line-height: 1.25em; font: 400 var(--t-clock)/1.25 var(--font-pixel); text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.date { margin: 0; height: 1.5em; line-height: 1.5em; font-size: calc(var(--t-place) * .8); text-align: center; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.times { margin: calc(var(--t-time) * .7) 0 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: calc(var(--t-time) * .6); }
+.cell { text-align: center; padding: 0 4px; min-width: 0; }
+.cell + .cell { border-left: 1px solid color-mix(in srgb, var(--line) 20%, transparent); }
+.cell dt { height: 1.5em; line-height: 1.5em; font: 400 var(--t-label)/1.5 var(--font-pixel); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; }
+.cell dd { margin: calc(var(--t-time) * .15) 0 0; height: calc(var(--t-time) * 1.5); font: 400 var(--t-time)/calc(var(--t-time) * 1.5) var(--font-pixel); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell dd.next { font-size: calc(var(--t-time) * .78); } /* a time with a +1 suffix: a touch smaller so both fit the cell */
+.cell dd .plus { margin-left: .3em; font-size: .55em; color: var(--dim); }
+.cell dd.word { font: 400 calc(var(--t-time) * .6)/calc(var(--t-time) * 1.5) var(--font-text); color: var(--dim); } /* same box as a time, so words never shift anything */
+@media (max-width: 560px) { .times { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cell:nth-child(3) { border-left: 0; } }
+
+/* ---- moon phase line + tooltip ---- */
+.phase-wrap { position: relative; margin-top: calc(var(--t-time) * .8); display: flex; justify-content: center; }
+.phase { display: grid; grid-template-columns: var(--icon) minmax(0, 1fr) 1.4em; align-items: center; column-gap: .6em; text-align: center; width: min(100%, 19em); height: 2.2em; padding: 0 .4em; background: none; border: 0; color: var(--dim); font: 400 var(--t-prose)/1 var(--font-text); cursor: pointer; max-width: 100%; }
+.phase:hover, .phase:focus-visible, .phase[aria-expanded="true"] { color: var(--fg); }
+.phase:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+#moon-icon { width: var(--icon); height: var(--icon); image-rendering: pixelated; flex: none; }
+#phase-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.info { flex: none; width: 1.4em; height: 1.4em; display: grid; place-items: center; border: 1px solid currentColor; border-radius: 50%; font: 400 calc(var(--t-prose) * .6)/1 var(--font-pixel); }
+.tip { position: absolute; z-index: 15; left: 50%; bottom: calc(100% + 8px); width: min(380px, calc(100vw - 24px)); padding: 14px 16px; border-radius: 12px;
+  background: var(--panel-solid); color: var(--panel-fg); border: 1px solid var(--panel-border); box-shadow: 0 12px 40px rgba(0, 0, 0, .3); font-size: var(--t-prose);
+  opacity: 0; visibility: hidden; transform: translate(-50%, 4px); transition: opacity .15s, transform .15s, visibility .15s; pointer-events: none; }
+.phase-wrap[data-open] .tip { opacity: 1; visibility: visible; transform: translate(-50%, 0); pointer-events: auto; }
+.tip-title { margin: 0 0 .4em; font: 400 calc(var(--t-prose) * .75)/1.4 var(--font-pixel); letter-spacing: .1em; text-transform: uppercase; color: var(--panel-dim); }
+.tip-blurb { margin: 0 0 .8em; line-height: 1.35; }
+.tip-rows { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: .25em 1em; }
+.tip-rows dt { color: var(--panel-dim); } .tip-rows dd { margin: 0; text-align: right; }
+
+/* ---- settings: cog + panel (colours follow the sky) ---- */
+.cog { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); width: 40px; height: 40px; display: grid; place-items: center;
+  background: none; border: 0; border-radius: 50%; color: var(--cog); cursor: pointer; transition: background-color .15s; }
+.cog:hover, .cog:focus-visible, .cog[aria-expanded="true"] { background: color-mix(in srgb, var(--cog) 16%, transparent); }
+.cog:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+.panel { position: fixed; top: calc(58px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); width: min(340px, calc(100vw - 24px)); padding: 12px 14px 10px; border-radius: 12px;
+  background: var(--panel-bg); color: var(--panel-fg); border: 1px solid var(--panel-border); box-shadow: 0 12px 40px rgba(0, 0, 0, .28);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); font-size: 16px;
+  opacity: 0; visibility: hidden; transform: translateY(-4px); transition: opacity .15s, transform .15s, visibility .15s; z-index: 10; }
+.panel[data-open] { opacity: 1; visibility: visible; transform: none; transition: opacity .15s, transform .15s, visibility 0s; } /* visible at once on open (a hidden panel cannot take focus); the delay is only for closing */
+.panel-title { display: block; height: 20px; line-height: 20px; margin-bottom: 6px; font: 400 16px/20px var(--font-text); color: var(--panel-dim); }
+.field { position: relative; }
+#q { width: 100%; height: 40px; padding: 0 44px 0 12px; font: 400 16px/1 var(--font-text); color: var(--panel-fg); background: var(--panel-field); border: 1px solid var(--panel-input-border); border-radius: 8px; }
+#q::placeholder { color: var(--panel-dim); opacity: 1; }
+#q:focus-visible { outline: 2px solid var(--panel-fg); outline-offset: 1px; }
+.locate { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; display: grid; place-items: center; background: none; border: 0; border-radius: 6px; color: var(--panel-dim); cursor: pointer; }
+.locate:hover, .locate:focus-visible { color: var(--panel-fg); background: color-mix(in srgb, var(--panel-fg) 12%, transparent); }
+.locate:focus-visible { outline: 2px solid var(--panel-fg); }
+.list { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none; max-height: var(--list-max, min(288px, calc(100vh - 172px))); overflow-y: auto;
+  background: var(--panel-solid); border: 1px solid var(--panel-border); border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+.list[hidden] { display: none; }
+.list li { padding: 8px 10px; border-radius: 6px; font-size: 16px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.list li[aria-selected="true"], .list li:hover { background: var(--panel-hover); }
+/* One reserved line that is always useful: the hint, until something needs saying (errors replace it in place). */
+.status { margin: 8px 0 0; height: 20px; line-height: 20px; font-size: 16px; color: var(--panel-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status.error { color: var(--panel-err); }
+.opts { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 32px; margin-top: 8px; font-size: 16px; color: var(--panel-fg); }
+.opt-group { display: flex; gap: 12px; }
+.opt { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; white-space: nowrap; }
+.opt input { appearance: none; -webkit-appearance: none; flex: none; display: grid; place-content: center; width: 20px; height: 20px; margin: 0; background: transparent; border: 2px solid var(--panel-fg); border-radius: 4px; cursor: pointer; } /* an outline in the panel text colour: clear on any sky, selected or not */
+.opt input[type=radio] { border-radius: 50%; }
+.opt input::after { content: ''; display: block; }
+.opt input[type=checkbox]:checked { background: var(--panel-fg); }
+.opt input[type=checkbox]::after { width: 5px; height: 10px; margin-top: -2px; border: solid var(--panel-bg); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg) scale(0); }
+.opt input[type=checkbox]:checked::after { transform: rotate(45deg) scale(1); }
+.opt input[type=radio]::after { width: 10px; height: 10px; border-radius: 50%; background: var(--panel-fg); transform: scale(0); }
+.opt input[type=radio]:checked::after { transform: scale(1); }
+.opt:hover input { background: color-mix(in srgb, var(--panel-fg) 16%, transparent); } .opt:hover input:checked[type=checkbox] { background: var(--panel-fg); }
+.opt input:focus-visible { outline: 2px solid var(--panel-fg); outline-offset: 2px; }
+.hint { margin: 8px 0 0; font-size: 16px; line-height: 22px; color: var(--panel-fg); }
+.hint[hidden], .install[hidden] { display: none; }
+.install { margin: 8px 0 0; min-height: 40px; padding: 0 14px; font: 400 16px/1 var(--font-text); color: var(--panel-fg); background: transparent; border: 2px solid var(--panel-fg); border-radius: 8px; cursor: pointer; }
+.install:hover { background: color-mix(in srgb, var(--panel-fg) 16%, transparent); } .install:focus-visible { outline: 2px solid var(--panel-fg); outline-offset: 2px; }
+.credit { margin: 6px 0 0; height: 16px; line-height: 16px; font-size: 16px; color: var(--panel-dim); white-space: nowrap; }
+.credit a { color: inherit; }
+
+/* Phones: a roomier settings panel with 44px tap targets, and a search field of 48px / 18px (16px is the floor: below it iOS zooms the page when the field is focused). */
+@media (max-width: 520px) {
+  .cog { width: 44px; height: 44px; }
+  .panel { left: calc(12px + env(safe-area-inset-left)); right: calc(12px + env(safe-area-inset-right)); width: auto; top: calc(64px + env(safe-area-inset-top)); padding: 14px 14px 12px; }
+  #q { height: 48px; font-size: 18px; padding: 0 56px 0 14px; }
+  .locate { top: 2px; right: 2px; width: 44px; height: 44px; }
+  .opts { height: 48px; }
+  .opt { min-height: 44px; }
+  .list li { min-height: 48px; padding: 14px 12px; box-sizing: border-box; }
+  .install { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

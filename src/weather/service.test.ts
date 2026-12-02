@@ -1,0 +1,128 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { KV } from './cache.ts';
+import type { Weather } from './conditions.ts';
+import { buildUrl, createWeatherService } from './service.ts';
+
+const memory = (): KV => { const d: Record<string, string> = {}; return { getItem: k => d[k] ?? null, setItem: (k, v) => { d[k] = v; } }; };
+const ok = (code = 3, cloud = 90, temp = 3.4) => new Response(JSON.stringify({ current: { weather_code: code, cloud_cover: cloud, temperature_2m: temp } }), { status: 200 });
+let clock = 0, visible = true;
+let leaving = false;
+const make = (over: { fetch?: typeof fetch; kv?: KV; enabled?: boolean } = {}) => {
+  const fetchMock = vi.fn(over.fetch ?? (async () => ok()));
+  const svc = createWeatherService({ fetch: fetchMock as unknown as typeof fetch, kv: over.kv ?? memory(), now: () => clock, visible: () => visible, leaving: () => leaving, enabled: over.enabled ?? true, base: 'https://x.test/f' });
+  return { svc, fetchMock };
+};
+const settle = () => vi.advanceTimersByTimeAsync(500);
+
+beforeEach(() => { vi.useFakeTimers(); clock = 0; visible = true; leaving = false; });
+afterEach(() => vi.useRealTimers());
+
+test('the URL has a fixed parameter order and rounded coordinates', () => {
+  expect(buildUrl('https://x.test/f', 59.3349, 18.0551)).toBe('https://x.test/f?latitude=59.3&longitude=18.1&current=temperature_2m,weather_code,cloud_cover&hourly=temperature_2m,weather_code,cloud_cover&forecast_days=2&temperature_unit=celsius&timezone=auto');
+});
+
+describe('fetching', () => {
+  test('a first visit fetches once after the settle delay and delivers the weather', async () => {
+    const { svc, fetchMock } = make(); const got: Weather[] = [];
+    svc.request(59.33, 18.05, w => got.push(w));
+    expect(fetchMock).not.toHaveBeenCalled(); await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1); expect(got).toHaveLength(1); expect(got[0]).toMatchObject({ label: 'Overcast', tempC: 3.4 });
+  });
+  test('a fresh cache hit delivers at once and never fetches', async () => {
+    const kv = memory(); const a = make({ kv }); a.svc.request(59.33, 18.05, () => {}); await settle();
+    clock = 20 * 60_000; const b = make({ kv }); const got: Weather[] = []; b.svc.request(59.34, 18.08, w => got.push(w)); await settle();
+    expect(got).toHaveLength(1); expect(b.fetchMock).not.toHaveBeenCalled();
+  });
+  test('stale data is shown first, then replaced by a fresh fetch', async () => {
+    const kv = memory(); const a = make({ kv }); a.svc.request(59.3, 18.1, () => {}); await settle();
+    clock = 31 * 60_000; const b = make({ kv, fetch: async () => ok(0, 0, 9) }); const got: Weather[] = []; b.svc.request(59.3, 18.1, w => got.push(w)); await settle();
+    expect(got.map(w => w.tempC)).toEqual([3.4, 9]); expect(b.fetchMock).toHaveBeenCalledTimes(1);
+  });
+  test('rapid switching fetches only the place it settled on', async () => {
+    const { svc, fetchMock } = make();
+    svc.request(10, 10, () => {}); await vi.advanceTimersByTimeAsync(100); svc.request(20, 20, () => {}); await vi.advanceTimersByTimeAsync(100); svc.request(30, 30, () => {}); await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1); expect(String(fetchMock.mock.calls[0]![0])).toContain('latitude=30');
+  });
+  test('a late answer for an earlier place is cached but not delivered', async () => {
+    let release: (r: Response) => void = () => {}; const slow = new Promise<Response>(r => { release = r; });
+    const { svc, fetchMock } = make({ fetch: (() => slow) as unknown as typeof fetch }); const got: Weather[] = [];
+    svc.request(10, 10, w => got.push(w)); await settle(); expect(fetchMock).toHaveBeenCalledTimes(1);
+    svc.request(50, 50, w => got.push(w)); release(ok(0, 0, 1)); await settle();
+    expect(got.filter(w => w.tempC === 1)).toHaveLength(0);
+  });
+});
+
+describe('review fixes', () => {
+  test('a place picked just after another is retried once the 10 s gap has passed, not dropped', async () => {
+    const { svc, fetchMock } = make(); const got: Weather[] = [];
+    svc.request(10, 10, () => {}); await settle(); expect(fetchMock).toHaveBeenCalledTimes(1);
+    clock = 5000; svc.request(50, 50, w => got.push(w)); await vi.advanceTimersByTimeAsync(500); expect(fetchMock).toHaveBeenCalledTimes(1);
+    clock = 11_000; await vi.advanceTimersByTimeAsync(6000); expect(fetchMock).toHaveBeenCalledTimes(2); expect(got).toHaveLength(1);
+  });
+  test('it does not wait for long backoffs: those are left to the next visit or return to the tab', async () => {
+    const { svc, fetchMock } = make({ fetch: async () => new Response('', { status: 500 }) });
+    svc.request(1, 1, () => {}); await settle(); clock = 20_000; svc.request(2, 2, () => {}); await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  test('a second tab that was blocked takes the first tab\'s fresh answer instead of fetching again', async () => {
+    const kv = memory(); const a = make({ kv }), b = make({ kv }); const got: Weather[] = [];
+    a.svc.request(59.3, 18.1, () => {}); b.svc.request(59.3, 18.1, w => got.push(w));
+    await settle(); clock = 11_000; await vi.advanceTimersByTimeAsync(11_000);
+    expect(a.fetchMock.mock.calls.length + b.fetchMock.mock.calls.length).toBe(1); expect(got).toHaveLength(1);
+  });
+  test('weather switched off while a request is in flight is not delivered', async () => {
+    let on = true, release: (r: Response) => void = () => {}; const slow = new Promise<Response>(r => { release = r; });
+    const svc = createWeatherService({ fetch: (() => slow) as unknown as typeof fetch, kv: memory(), now: () => clock, visible: () => true, enabled: () => on, base: 'https://x.test/f' });
+    const got: Weather[] = []; svc.request(1, 1, w => got.push(w)); await settle(); on = false; release(ok()); await settle();
+    expect(got).toHaveLength(0);
+  });
+  test('cancel drops the current place: a late answer is cached but not delivered', async () => {
+    let release: (r: Response) => void = () => {}; const slow = new Promise<Response>(r => { release = r; });
+    const svc = createWeatherService({ fetch: (() => slow) as unknown as typeof fetch, kv: memory(), now: () => clock, visible: () => true, base: 'https://x.test/f' });
+    const got: Weather[] = []; svc.request(1, 1, w => got.push(w)); await settle(); svc.cancel(); release(ok()); await settle();
+    expect(got).toHaveLength(0);
+  });
+});
+
+describe('safeties', () => {
+  test('a hidden tab never fetches; coming back to a stale place fetches once', async () => {
+    visible = false; const { svc, fetchMock } = make(); svc.request(59.3, 18.1, () => {}); await settle(); expect(fetchMock).not.toHaveBeenCalled();
+    visible = true; svc.refreshIfStale(); await settle(); expect(fetchMock).toHaveBeenCalledTimes(1);
+    svc.refreshIfStale(); await settle(); expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  test('disabled means no requests at all', async () => {
+    const { svc, fetchMock } = make({ enabled: false }); svc.request(59.3, 18.1, () => {}); await settle(); svc.refreshIfStale(); await settle();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  test('429 with Retry-After blocks further requests for that long', async () => {
+    const { svc, fetchMock } = make({ fetch: async () => new Response('', { status: 429, headers: { 'Retry-After': '900' } }) });
+    svc.request(1, 1, () => {}); await settle(); expect(fetchMock).toHaveBeenCalledTimes(1);
+    clock = 14 * 60_000; svc.request(2, 2, () => {}); await settle(); expect(fetchMock).toHaveBeenCalledTimes(1);
+    clock = 15 * 60_000 + 1; svc.request(2, 2, () => {}); await settle(); expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  test('a network error keeps stale data and does not throw', async () => {
+    const kv = memory(); const a = make({ kv }); a.svc.request(59.3, 18.1, () => {}); await settle();
+    clock = 31 * 60_000; const b = make({ kv, fetch: async () => { throw new Error('offline'); } }); const got: Weather[] = [];
+    b.svc.request(59.3, 18.1, w => got.push(w)); await settle(); expect(got).toHaveLength(1); expect(got[0]!.tempC).toBe(3.4);
+  });
+  test('a request cut off because the page is closing or reloading does not start a backoff', async () => {
+    const kv = memory(); const a = make({ kv, fetch: async () => { leaving = true; throw new TypeError('Load failed'); } });
+    a.svc.request(1, 1, () => {}); await settle(); leaving = false; clock = 11_000;
+    const b = make({ kv }); b.svc.request(2, 2, () => {}); await settle(); expect(b.fetchMock).toHaveBeenCalledTimes(1);
+  });
+  test('an unusable body is a failure: nothing cached, nothing delivered, and a backoff starts', async () => {
+    const { svc, fetchMock } = make({ fetch: async () => new Response('<html>', { status: 200 }) }); const got: Weather[] = [];
+    svc.request(1, 1, w => got.push(w)); await settle(); expect(got).toHaveLength(0);
+    clock = 60_000; svc.request(2, 2, () => {}); await settle(); expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  test('two tabs sharing storage make one request between them', async () => {
+    const kv = memory(); const a = make({ kv }), b = make({ kv });
+    a.svc.request(59.3, 18.1, () => {}); b.svc.request(59.3, 18.1, () => {}); await settle();
+    expect(a.fetchMock.mock.calls.length + b.fetchMock.mock.calls.length).toBe(1);
+  });
+  test('the request budget stops a burst of different places', async () => {
+    const { svc, fetchMock } = make();
+    for (let i = 0; i < 5; i++) { svc.request(i * 5, i * 5, () => {}); await settle(); clock += 2000; }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

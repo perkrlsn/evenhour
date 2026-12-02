@@ -1,0 +1,30 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, test } from 'vitest';
+
+const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+/** The text of the first `@media (max-width: 520px) { ... }` block, found by matching braces. */
+function phoneBlock(): string {
+  const start = css.indexOf('@media (max-width: 520px)'); if (start < 0) return '';
+  let depth = 0, i = css.indexOf('{', start);
+  for (const from = i; i < css.length; i++) { if (css[i] === '{') depth++; else if (css[i] === '}' && --depth === 0) return css.slice(from + 1, i); }
+  return '';
+}
+const rule = (block: string, selector: string): string => { const m = new RegExp(`(?:^|[}\\s])${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(block); return m ? m[1]! : ''; };
+
+describe('the settings panel on a phone (max-width 520px)', () => {
+  const block = phoneBlock();
+  test('there is a phone block', () => { expect(block.length).toBeGreaterThan(0); });
+  test('the panel spans the screen minus a 12px margin each side, safe areas included', () => {
+    const r = rule(block, '.panel'); expect(r).toMatch(/left:\s*calc\(12px \+ env\(safe-area-inset-left\)\)/); expect(r).toMatch(/right:\s*calc\(12px \+ env\(safe-area-inset-right\)\)/); expect(r).toMatch(/width:\s*auto/);
+  });
+  test('the search field is 48px tall with 18px text (never under 16px, which makes iOS zoom the page)', () => { const r = rule(block, '#q'); expect(r).toMatch(/height:\s*48px/); expect(r).toMatch(/font-size:\s*18px/); });
+  test('tap targets are at least 44px: location button, option rows, cog; suggestions 48px', () => {
+    expect(rule(block, '.locate')).toMatch(/width:\s*44px[^}]*height:\s*44px|height:\s*44px[^}]*width:\s*44px/); expect(rule(block, '.opt')).toMatch(/min-height:\s*44px/);
+    expect(rule(block, '.cog')).toMatch(/width:\s*44px[^}]*height:\s*44px|height:\s*44px[^}]*width:\s*44px/); expect(rule(block, '.list li')).toMatch(/min-height:\s*48px/);
+  });
+});
+
+test('the search field text is never smaller than 16px anywhere', () => {
+  for (const m of css.matchAll(/#q\s*\{([^}]*)\}/g)) { const f = /font:\s*\d+\s+(\d+)px/.exec(m[1]!), s = /font-size:\s*(\d+)px/.exec(m[1]!); for (const x of [f?.[1], s?.[1]]) if (x) expect(Number(x)).toBeGreaterThanOrEqual(16); }
+});

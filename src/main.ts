@@ -1,0 +1,300 @@
+import { createChoiceGate } from './ui/choice.ts';
+import { fullHeight, listMaxHeight, pageBackground, shouldRefit } from './ui/viewport.ts';
+import { createSearchController } from './ui/search-controller.ts';
+import { createTooltip } from './ui/tooltip-state.ts';
+import { createCitySearch } from './cities/search.ts';
+import type { CityResult, FetchShard } from './cities/search.ts';
+import { gridFile, gridKey } from './cities/shards.ts';
+import type { CityRow, NearRow } from './cities/shards.ts';
+import { nearestCity, nearLabel } from './cities/nearest.ts';
+import { browserTz, coordsPlace, isSavedPlace, locate, parseCoords, validTz } from './place.ts';
+import type { Place } from './place.ts';
+import { formatClock, utcOffset } from './clock.ts';
+import { moonInfo } from './moon.ts';
+import type { MoonInfo } from './moon.ts';
+import { mix } from './color.ts';
+import { drawMoonIcon, drawScene, horizonFraction, makeBase, palette, pixelScale, textFraction } from './scene.ts';
+import { readySea } from './palette.ts';
+import type { Corner } from './scene.ts';
+import { buildSnapshot } from './snapshot.ts';
+import type { Snapshot } from './snapshot.ts';
+import { themeFor } from './theme.ts';
+import { registerServiceWorker } from './pwa/register.ts';
+import { createInstallPrompt, showIosHint } from './pwa/install.ts';
+import { FAIR, summary } from './weather/conditions.ts';
+import { stepSnow } from './weather/layers.ts';
+import type { Weather } from './weather/conditions.ts';
+import { loadPrefs, savePrefs } from './weather/prefs.ts';
+import { createWeatherService } from './weather/service.ts';
+
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>('sky'), ctx = canvas.getContext('2d')!;
+const cog = $<HTMLButtonElement>('cog'), panel = $('panel'), input = $<HTMLInputElement>('q'), list = $('list');
+const statusEl = $('status'), useLocation = $('use-location');
+const phaseWrap = document.querySelector<HTMLElement>('.phase-wrap')!, phaseBtn = $('phase-btn'), tip = $('moon-tip');
+const iconCtx = $<HTMLCanvasElement>('moon-icon').getContext('2d')!;
+const HINT = 'Search any city, or type lat, lon';
+
+const DEFAULT: Place = { lat: 51.51, lon: -0.13, tz: 'Europe/London', label: 'London, United Kingdom' };
+let loc: Place = DEFAULT, located = false, snap: Snapshot | null = null;
+let snowLevel = 0; // snow lying on the ground: starts at zero for every place you look at, builds up while it snows, melts slowly after
+let shown: Weather = FAIR, haveWeather = false; // what the scene and place line show; fair weather until (and unless) real weather arrives
+const size = { w: 0, h: 0, horizon: 0.58, scale: 4 };
+const params = new URLSearchParams(location.search);
+const fixedNow = params.get('at'); // ?at=2026-06-21T12:00:00Z previews another moment
+const frozenParam = params.get('t'); // ?t=12.5 freezes the animation at that many seconds (reproducible screenshots and checks)
+const frozenT = frozenParam !== null && frozenParam !== '' && Number.isFinite(Number(frozenParam)) ? Number(frozenParam) : null;
+
+const store = {
+  get(key: string): string | null { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key: string, value: string): void { try { localStorage.setItem(key, value); } catch { /* private mode: just don't remember */ } }
+};
+const kv = { getItem: (k: string): string | null => store.get(k), setItem: (k: string, v: string): void => store.set(k, v) };
+let prefs = loadPrefs(kv, navigator.language, browserTz()), leaving = false; // leaving: set while the page unloads, so a request cut off by a reload is not counted as a failure
+addEventListener('pagehide', () => { leaving = true; }); addEventListener('pageshow', () => { leaving = false; });
+const weatherService = createWeatherService({ fetch: (...a) => fetch(...a), kv, now: () => Date.now(), visible: () => document.visibilityState === 'visible', leaving: () => leaving, enabled: () => prefs.enabled });
+setInterval(() => { // once a second, while the tab is visible and the clock is running: let snow build up (or melt)
+  if (document.hidden || frozenT !== null || !prefs.enabled || !haveWeather) return;
+  const next = stepSnow(snowLevel, 1, shown);
+  if (next !== snowLevel) { const rowsChanged = Math.floor(next) !== Math.floor(snowLevel); snowLevel = next; if (reduceMotion.matches && rowsChanged) drawNow(); } // moving frames redraw anyway
+}, 1000);
+function renderPlace(): void {
+  const wx = prefs.enabled && haveWeather ? ` · ${summary(shown, prefs.unit)}` : '';
+  $('place').textContent = loc.label + (located ? '' : ' · default') + wx;
+}
+function requestWeather(): void {
+  shown = FAIR; haveWeather = false; snowLevel = 0; renderPlace(); drawNow();
+  if (!prefs.enabled) { weatherService.cancel(); return; }
+  weatherService.request(loc.lat, loc.lon, w => { if (!prefs.enabled) return; shown = w; haveWeather = true; renderPlace(); drawNow(); });
+}
+function now(): Date { const d = fixedNow ? new Date(fixedNow) : new Date(); return Number.isNaN(d.getTime()) ? new Date() : d; }
+
+// ---- sky and readout ---------------------------------------------------------------------------------
+const lastFit = { w: 0, h: 0 }; // the window size the canvas was last fitted to
+const probe = $('vh-probe');
+/** The size to draw for: the window's width, and the page's real height (the whole screen in an installed app, even if the window reports less). */
+const pageSize = (): { w: number; h: number } => ({ w: window.innerWidth, h: fullHeight(probe.offsetHeight, window.innerHeight) });
+function fit(): void {
+  const page = pageSize(); lastFit.w = page.w; lastFit.h = page.h;
+  const P = size.scale = pixelScale(page.w, page.h); // CSS px per logical pixel
+  size.w = Math.ceil(page.w / P); size.h = Math.ceil(page.h / P); size.horizon = horizonFraction(window.innerHeight); // the horizon tiers follow the window height, like the CSS media queries
+  canvas.width = size.w; canvas.height = size.h; // resizing clears the canvas
+  if (snap) paint(snap);
+}
+// ---- motion: slow and quiet. ~12 frames a second, still for reduced-motion, paused when the tab is hidden. ----
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const FRAME_MS = 1000 / 12;
+/** The settings icon's real box (so safe-area insets are respected), in logical pixels from the canvas's top-right. */
+function cornerBox(): Corner { const r = cog.getBoundingClientRect(); return { w: Math.ceil((window.innerWidth - r.left + 8) / size.scale), h: Math.ceil((r.bottom + 8) / size.scale) }; }
+let base: HTMLCanvasElement | null = null, textFrac = 0.3, rafId = 0, lastFrame = 0;
+const animStart = performance.now();
+const animTime = (): number => frozenT ?? (reduceMotion.matches ? 0 : (performance.now() - animStart) / 1000);
+function drawNow(): void { if (snap && base) drawScene(ctx, snap, size.w, size.h, size.horizon, textFrac, shown.cover, cornerBox(), animTime(), base, shown, reduceMotion.matches, snowLevel); }
+function loop(now: number): void { rafId = requestAnimationFrame(loop); if (now - lastFrame >= FRAME_MS) { lastFrame = now - ((now - lastFrame) % FRAME_MS); drawNow(); } } // keeps a steady 12 fps on 60 Hz screens
+function stopLoop(): void { cancelAnimationFrame(rafId); rafId = 0; }
+function startLoop(): void { stopLoop(); if (frozenT === null && !reduceMotion.matches && !document.hidden) rafId = requestAnimationFrame(loop); }
+reduceMotion.addEventListener('change', () => { drawNow(); startLoop(); });
+
+function paint(s: Snapshot): void {
+  if (size.w < 1 || size.h < 1) return; // e.g. a hidden iframe: nothing to draw yet (the next resize repaints)
+  // Where the readout starts on the sea: the text colours are chosen to be AAA over exactly that part of the scene.
+  textFrac = textFraction($('readout').getBoundingClientRect().top, size.scale, size.h, size.horizon);
+  const pal = palette(s, textFrac, cornerBox().h / Math.max(1, Math.round(size.h * size.horizon))), th = themeFor(pal), root = document.documentElement.style;
+  const vars: Record<string, string> = {
+    '--fg': pal.text.fg, '--dim': pal.text.dim, '--line': pal.text.line, '--cog': pal.text.icon,
+    '--panel-bg': th.panelBg, '--panel-solid': th.panelSolid, '--panel-fg': th.panelFg, '--panel-dim': th.panelDim, '--panel-err': th.panelErr, '--panel-border': th.panelBorder, '--panel-field': th.panelField, '--panel-hover': th.panelHover, '--panel-input-border': th.panelInputBorder
+  };
+  for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
+  root.background = pageBackground(readySea(pal.tonal, 1, textFrac)); // one solid colour, the sea at the bottom: iOS paints anything outside the page with it (a gradient would turn white or grey there)
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', pal.top);
+  drawMoonIcon(iconCtx, s.phase.fraction, s.moonLimb, pal.text.fg, mix(pal.text.fg, pal.bg, 0.72));
+  base = makeBase(size.w, size.h, size.horizon, textFrac, pal.tonal); // the still sky and sea: rebuilt once per minute or resize, reused by every frame
+  drawNow(); startLoop();
+}
+function setTime(id: string, text: string): void {
+  const el = $(id), next = /^(\d\d:\d\d) \+1$/.exec(text); // "01:27 +1": no rise/set today, the next one is tomorrow
+  if (next) { el.textContent = next[1]!; const plus = document.createElement('span'); plus.className = 'plus'; plus.textContent = '+1'; el.append(plus); el.setAttribute('aria-label', `${next[1]} tomorrow`); el.title = 'Tomorrow'; }
+  else { el.textContent = text; el.removeAttribute('aria-label'); el.removeAttribute('title'); }
+  el.classList.toggle('next', next !== null); el.classList.toggle('word', next === null && !/^\d\d:\d\d$/.test(text));
+}
+
+const row = (dl: HTMLElement, term: string, value: string): void => {
+  const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = term; dd.textContent = value; dl.append(dt, dd);
+};
+const inDays = (n: number): string => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
+/** The tooltip explaining the phase line; built with textContent only. */
+function renderTip(info: MoonInfo): void {
+  const title = document.createElement('p'), blurb = document.createElement('p'), rows = document.createElement('dl');
+  title.className = 'tip-title'; title.textContent = `${info.name} · ${info.waxing ? 'waxing' : 'waning'}`;
+  blurb.className = 'tip-blurb'; blurb.textContent = info.blurb; rows.className = 'tip-rows';
+  row(rows, 'Lit', `${info.litPercent}% of the moon's face`);
+  row(rows, 'Age', `${info.ageDays} days since new moon`);
+  row(rows, 'Next full moon', `${info.next.full.date} · ${inDays(info.next.full.inDays)}`);
+  row(rows, 'Next new moon', `${info.next.new.date} · ${inDays(info.next.new.inDays)}`);
+  tip.replaceChildren(title, blurb, rows);
+}
+
+function render(): void {
+  const date = now(), s = snap = buildSnapshot(date, loc.lat, loc.lon, loc.tz), clock = formatClock(date, loc.tz), info = moonInfo(date, loc.tz);
+  renderPlace();
+  $('clock').textContent = clock.time; $('date').textContent = `${clock.date} · ${utcOffset(date, loc.tz)}`;
+  setTime('t-sunrise', s.times.sunrise); setTime('t-sunset', s.times.sunset);
+  setTime('t-moonrise', s.times.moonrise); setTime('t-moonset', s.times.moonset);
+  $('phase-text').textContent = `${info.name} · ${info.litPercent}% lit`;
+  renderTip(info); paint(s);
+}
+function setLocation(next: Place): void { loc = next; located = true; store.set('daylight.loc', JSON.stringify(next)); render(); requestWeather(); }
+
+// ---- settings panel ----------------------------------------------------------------------------------
+const isOpen = (): boolean => panel.hasAttribute('data-open');
+function openPanel(focusInput = true): void {
+  panel.setAttribute('data-open', ''); panel.removeAttribute('inert'); cog.setAttribute('aria-expanded', 'true');
+  if (focusInput) { void panel.offsetWidth; input.focus({ preventScroll: true }); } // flush styles first: a still-hidden panel cannot take focus
+}
+function closePanel(returnFocus: boolean): void {
+  panel.removeAttribute('data-open'); panel.setAttribute('inert', ''); cog.setAttribute('aria-expanded', 'false');
+  searchCtl.cancel(); renderList([]); setStatus(''); if (returnFocus) cog.focus({ preventScroll: true });
+}
+cog.addEventListener('click', () => (isOpen() ? closePanel(true) : openPanel()));
+document.addEventListener('pointerdown', e => { if (isOpen() && !panel.contains(e.target as Node) && !cog.contains(e.target as Node)) closePanel(false); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !isOpen()) return;
+  if (!list.hidden) { searchCtl.cancel(); renderList([]); } else closePanel(true);
+});
+
+// ---- city search with autocomplete (static shard files; no server) -----------------------------------
+const fetchShard: FetchShard = async file => {
+  const res = await fetch(new URL(file, document.baseURI));
+  if (res.status === 404) return []; // no city has a word starting with these two letters
+  if (!res.ok) throw new Error(`shard ${file}: ${res.status}`);
+  return (await res.json()) as CityRow[];
+};
+const cities = createCitySearch({ fetchShard });
+
+/** After a geolocation fix: name the place "Near <city>" from one small static grid file. The coordinates themselves never change. */
+async function nameNearestCity(lat: number, lon: number): Promise<void> {
+  try {
+    const res = await fetch(new URL(gridFile(gridKey(lat, lon)), document.baseURI));
+    if (!res.ok) return; // 404: no cities in that cell
+    const label = nearLabel(nearestCity((await res.json()) as NearRow[], lat, lon));
+    if (label === 'Your location' || loc.lat !== lat || loc.lon !== lon || loc.label !== 'Your location') return; // the user chose something else meanwhile
+    loc = { ...loc, label }; store.set('daylight.loc', JSON.stringify(loc)); renderPlace();
+  } catch { /* keep "Your location" */ }
+}
+
+interface Option { label: string; pick: () => Promise<Place> }
+let options: Option[] = [], active = -1;
+const gate = createChoiceGate(); // user choices beat slower automatic ones (geolocation); the latest choice wins
+
+function setStatus(message: string, isError = false): void { statusEl.textContent = message || HINT; statusEl.classList.toggle('error', isError); }
+function renderList(items: Option[]): void {
+  options = items; active = -1; list.textContent = '';
+  items.forEach((it, i) => {
+    const li = document.createElement('li');
+    li.id = 'opt' + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', 'false'); li.textContent = it.label;
+    li.addEventListener('mousedown', e => e.preventDefault()); // keep focus in the input
+    li.addEventListener('click', () => void pick(i));    // click (not pointerdown) so scrolling the list on touch does not pick
+    list.appendChild(li);
+  });
+  list.hidden = items.length === 0; if (items.length) fitList();
+  input.setAttribute('aria-expanded', String(items.length > 0)); input.removeAttribute('aria-activedescendant');
+}
+function setActive(i: number): void {
+  if (!options.length) return;
+  active = (i + options.length) % options.length;
+  Array.from(list.children).forEach((li, k) => li.setAttribute('aria-selected', String(k === active)));
+  input.setAttribute('aria-activedescendant', 'opt' + active);
+  list.children[active]!.scrollIntoView({ block: 'nearest' });
+}
+const cityOption = (c: CityResult): Option => ({ label: c.label, pick: async () => ({ lat: c.lat, lon: c.lon, tz: c.tz, label: c.label }) });
+
+const searchCtl = createSearchController<CityResult>({
+  search: (text, signal) => cities.search(text, 8, signal),
+  onResults: items => renderList(items.map(cityOption)),
+  onNone: text => { renderList([]); setStatus(`No place found for “${text}”.`); },
+  onError: () => { renderList([]); setStatus('Search is unavailable right now.', true); }
+});
+input.addEventListener('input', () => {
+  const text = input.value.trim();
+  searchCtl.cancel(); renderList([]); setStatus(''); // stale suggestions never stay pickable while typing
+  if (!text) return;
+  const c = parseCoords(text);
+  if (c) {
+    if (!c.ok) { setStatus(c.error, true); return; }
+    return renderList([{ label: `Use ${c.lat.toFixed(2)}°, ${c.lon.toFixed(2)}°`, pick: () => coordsPlace(c.lat, c.lon) }]);
+  }
+  if (Array.from(text).length < 2) { setStatus('Type at least two letters.'); return; }
+  searchCtl.input(text);
+});
+input.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); setActive(active + 1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(active < 0 ? options.length - 1 : active - 1); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (options.length) void pick(active < 0 ? 0 : active); }
+});
+async function pick(i: number): Promise<void> {
+  const it = options[i]; if (!it) return;
+  const token = gate.begin();
+  searchCtl.cancel(); setStatus('Working out the time zone…');
+  const place = await it.pick();
+  if (!gate.isCurrent(token)) return; // a newer choice happened while this one was resolving
+  input.value = ''; setStatus(''); setLocation({ ...place, tz: validTz(place.tz) }); closePanel(true);
+}
+useLocation.addEventListener('click', () => {
+  const token = gate.begin();
+  setStatus('Locating…');
+  locate(navigator.geolocation).then(
+    pos => { if (!gate.isCurrent(token)) return; setStatus(''); setLocation({ ...pos, tz: browserTz(), label: 'Your location' }); void nameNearestCity(pos.lat, pos.lon); closePanel(true); },
+    () => { if (gate.isCurrent(token)) setStatus('Couldn’t get your location. Search for a city instead.', true); }
+  );
+});
+
+// ---- weather settings ---------------------------------------------------------------------------------
+const wxOn = $<HTMLInputElement>('wx-on'), unitRadios = Array.from(document.querySelectorAll<HTMLInputElement>('input[name=unit]'));
+wxOn.checked = prefs.enabled; for (const r of unitRadios) r.checked = r.value === prefs.unit;
+wxOn.addEventListener('change', () => { prefs = { ...prefs, enabled: wxOn.checked }; savePrefs(kv, prefs); requestWeather(); });
+for (const r of unitRadios) r.addEventListener('change', () => { if (r.checked) { prefs = { ...prefs, unit: r.value === 'F' ? 'F' : 'C', unitChosen: true }; savePrefs(kv, prefs); renderPlace(); } });
+
+// ---- install hints ------------------------------------------------------------------------------------
+const installPrompt = createInstallPrompt(), installBtn = $<HTMLButtonElement>('install'), iosHint = $('ios-hint');
+iosHint.hidden = !showIosHint({ userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints, standalone: (navigator as Navigator & { standalone?: boolean }).standalone });
+window.addEventListener('beforeinstallprompt', e => { installPrompt.capture(e); installBtn.hidden = false; });
+window.addEventListener('appinstalled', () => { installPrompt.installed(); installBtn.hidden = true; });
+installBtn.addEventListener('click', () => { void installPrompt.prompt().then(() => { installBtn.hidden = !installPrompt.available(); }); });
+
+// ---- start -------------------------------------------------------------------------------------------
+function savedPlace(): Place | null {
+  try { const s: unknown = JSON.parse(store.get('daylight.loc') ?? 'null'); return isSavedPlace(s) ? s : null; } catch { return null; }
+}
+const saved = savedPlace();
+if (saved) { loc = saved; located = true; }
+const tooltip = createTooltip({ onChange: open => { phaseWrap.toggleAttribute('data-open', open); phaseBtn.setAttribute('aria-expanded', String(open)); } });
+phaseWrap.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') tooltip.hoverIn(); });
+phaseWrap.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') tooltip.hoverOut(); });
+phaseBtn.addEventListener('focus', () => { if (phaseBtn.matches(':focus-visible')) tooltip.focusIn(); }); // keyboard focus only: a tap also focuses, and would fight the tap toggle
+phaseBtn.addEventListener('blur', () => tooltip.focusOut());
+phaseBtn.addEventListener('click', () => tooltip.toggle());
+document.addEventListener('pointerdown', e => { if (!phaseWrap.contains(e.target as Node)) tooltip.closeAll(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') tooltip.escape(); });
+// The on-screen keyboard must cover the scene, not squeeze it: while the search box has focus, a height-only resize is the keyboard, so the canvas is left alone.
+window.addEventListener('resize', () => { if (shouldRefit(lastFit, pageSize(), document.activeElement === input)) requestAnimationFrame(fit); });
+input.addEventListener('blur', () => { if (shouldRefit(lastFit, pageSize(), false)) requestAnimationFrame(fit); });
+/** Keep the suggestion list above the keyboard: its height follows the visible part of the screen. */
+function fitList(): void {
+  const vv = window.visualViewport;
+  list.style.setProperty('--list-max', `${listMaxHeight(vv ? { height: vv.height, offsetTop: vv.offsetTop } : { height: window.innerHeight, offsetTop: 0 }, list.getBoundingClientRect().top)}px`);
+}
+window.visualViewport?.addEventListener('resize', fitList); window.visualViewport?.addEventListener('scroll', fitList);
+(function tick(): void { setTimeout(() => { render(); tick(); }, 60_000 - (Date.now() % 60_000) + 25); })(); // on the minute, so the clock is never stale
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopLoop(); else render(); }); // render() redraws and restarts the loop
+fit(); render();
+if (located) requestWeather();
+window.addEventListener('load', () => { void registerServiceWorker({ prod: import.meta.env.PROD, nav: navigator }); }, { once: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) weatherService.refreshIfStale(); });
+
+if (!located) { // First visit: ask the browser once. Anything the user chooses meanwhile wins over the result.
+  const started = gate.snapshot();
+  locate(navigator.geolocation).then(
+    pos => { if (gate.isUnchanged(started)) { setLocation({ ...pos, tz: browserTz(), label: 'Your location' }); void nameNearestCity(pos.lat, pos.lon); } },
+    () => { if (gate.isUnchanged(started)) { openPanel(false); setStatus('Location unavailable. Search for your city.'); requestWeather(); } }
+  );
+}

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
+<meta name="theme-color" content="#0b1026">
+<title>Evenhour</title>
+<meta name="description" content="Where the sun and the moon are right now, and when they rise and set, wherever you are. A quiet pixel sky.">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Evenhour">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<div id="vh-probe" aria-hidden="true"></div>
+<canvas id="sky" aria-hidden="true"></canvas>
+
+<button id="cog" class="cog" type="button" aria-label="Settings" aria-expanded="false" aria-controls="panel">
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="3"/>
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+  </svg>
+</button>
+
+<section id="panel" class="panel" aria-label="Settings" inert>
+  <label class="panel-title" for="q">City</label>
+  <div class="field">
+    <input id="q" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="list" placeholder="Search a city…" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="use-location" class="locate" type="button" aria-label="Use my location" title="Use my location">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+    </button>
+    <ul id="list" class="list" role="listbox" aria-label="Matching places" hidden></ul>
+  </div>
+  <p id="status" class="status" role="status" aria-live="polite">Search any city, or type lat, lon</p>
+  <div class="opts">
+    <label class="opt"><input id="wx-on" type="checkbox"> Weather</label>
+    <span class="opt-group" role="radiogroup" aria-label="Temperature unit">
+      <label class="opt"><input type="radio" name="unit" value="C"> °C</label>
+      <label class="opt"><input type="radio" name="unit" value="F"> °F</label>
+    </span>
+  </div>
+  <p id="ios-hint" class="hint" hidden>Install: tap Share, then Add to Home Screen.</p>
+  <button id="install" class="install" type="button" hidden>Install app</button>
+  <p class="credit">Weather: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</p>
+  <p class="credit">City data: <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0)</p>
+</section>
+
+<main id="readout" class="readout">
+  <p id="place" class="place">London, United Kingdom · default</p>
+  <p id="clock" class="clock" aria-label="Local time">––:––</p>
+  <p id="date" class="date">&nbsp;</p>
+  <dl class="times">
+    <div class="cell"><dt>Sunrise</dt><dd id="t-sunrise">––:––</dd></div>
+    <div class="cell"><dt>Sunset</dt><dd id="t-sunset">––:––</dd></div>
+    <div class="cell"><dt>Moonrise</dt><dd id="t-moonrise">––:––</dd></div>
+    <div class="cell"><dt>Moonset</dt><dd id="t-moonset">––:––</dd></div>
+  </dl>
+  <div class="phase-wrap">
+    <button id="phase-btn" class="phase" type="button" aria-expanded="false" aria-controls="moon-tip">
+      <canvas id="moon-icon" width="11" height="11" aria-hidden="true"></canvas>
+      <span id="phase-text">&nbsp;</span>
+      <span class="info" aria-hidden="true">i</span>
+    </button>
+    <div id="moon-tip" class="tip" role="tooltip"></div>
+  </div>
+</main>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
