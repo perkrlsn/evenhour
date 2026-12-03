@@ -5,7 +5,7 @@ import { cloudPuffs } from './clouds.ts';
 import { buildSnapshot } from '../snapshot.ts';
 import { FAIR } from './conditions.ts';
 import type { Weather } from './conditions.ts';
-import { bodyDim, fogAlpha, precipParticles, SNOW_ROWS_MAX, snowColumns, stepSnow } from './layers.ts';
+import { bodyDim, fogAlpha, precipParticles, SNOW_DOWN_MAX, SNOW_ROWS_MAX, SNOW_UP_MAX, snowDrift, stepSnow } from './layers.ts';
 
 const W = (o: Partial<Weather>): Weather => ({ ...FAIR, ...o });
 const rain3 = W({ precip: 'rain', intensity: 3, cover: 1 }), snow2 = W({ precip: 'snow', intensity: 2, cover: 1 });
@@ -41,16 +41,36 @@ describe('precipParticles', () => {
 
 describe('snow on the ground builds up bit by bit', () => {
   const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
-  test('nothing at zero, and for NaN or negative levels', () => { for (const l of [0, -1, NaN]) expect(sum(snowColumns(l, 40))).toBe(0); });
-  test('covers more and more columns as the level rises, never fewer, never over the cap', () => {
-    let prev = 0;
-    for (let l = 0; l <= SNOW_ROWS_MAX + 1; l += 0.05) { const cols = snowColumns(l, 60), total = sum(cols); expect(total).toBeGreaterThanOrEqual(prev); prev = total; for (const c of cols) expect(c).toBeLessThanOrEqual(SNOW_ROWS_MAX); }
-    expect(sum(snowColumns(0.3, 60))).toBeGreaterThan(0); expect(sum(snowColumns(0.3, 60))).toBeLessThan(60); // a dusting: only some columns
-    expect(snowColumns(SNOW_ROWS_MAX, 60).every(c => c === SNOW_ROWS_MAX)).toBe(true);
+  test('nothing at zero, and for NaN or negative levels', () => { for (const l of [0, -1, NaN]) { const d = snowDrift(l, 40); expect(sum(d.up) + sum(d.down)).toBe(0); } });
+  test('a dusting lands on some columns only', () => {
+    const d = snowDrift(0.3, 400), landed = d.up.filter(r => r > 0).length;
+    expect(landed).toBeGreaterThan(0); expect(landed).toBeLessThan(200); expect(sum(d.down)).toBe(0);
   });
-  test('each column only ever grows (a flake never un-lands)', () => {
-    let prev = snowColumns(0, 30); for (let l = 0.1; l <= 4; l += 0.1) { const now = snowColumns(l, 30); now.forEach((c, i) => expect(c).toBeGreaterThanOrEqual(prev[i]!)); prev = now; }
+  test('each column only ever grows (a flake never un-lands), within the caps', () => {
+    let prev = snowDrift(0, 400);
+    for (let l = 0.05; l <= SNOW_ROWS_MAX + 1; l += 0.05) {
+      const now = snowDrift(l, 400);
+      now.up.forEach((r, i) => { expect(r).toBeGreaterThanOrEqual(prev.up[i]!); expect(r).toBeLessThanOrEqual(SNOW_UP_MAX); });
+      now.down.forEach((r, i) => { expect(r).toBeGreaterThanOrEqual(prev.down[i]!); expect(r).toBeLessThanOrEqual(SNOW_DOWN_MAX); });
+      prev = now;
+    }
   });
+  test('deep snow is uneven drifts, not a straight bar', () => {
+    const rows = snowDrift(SNOW_ROWS_MAX, 400).up;
+    const bare = rows.filter(r => r === 0).length;
+    expect(bare).toBeGreaterThan(0); expect(bare).toBeLessThan(60); // mostly covered, but broken here and there
+    expect(Math.max(...rows)).toBeGreaterThanOrEqual(6); // real mounds
+    expect(rows.slice(1).filter((r, i) => r !== rows[i]).length).toBeLessThan(170); // rounded, not a comb of teeth
+    let run = 1, longest = 1;
+    for (let i = 1; i < rows.length; i++) { run = rows[i] === rows[i - 1] ? run + 1 : 1; longest = Math.max(longest, run); expect(Math.abs(rows[i]! - rows[i - 1]!)).toBeLessThanOrEqual(2); }
+    expect(longest).toBeLessThanOrEqual(20);
+  });
+  test('deep snow hangs over the edge in places, only where there is a drift to hang from', () => {
+    const d = snowDrift(SNOW_ROWS_MAX, 400), hanging = d.down.filter(r => r > 0).length;
+    expect(hanging).toBeGreaterThan(20); expect(hanging).toBeLessThan(240);
+    d.down.forEach((r, i) => { if (r > 0) expect(d.up[i]).toBeGreaterThanOrEqual(2); });
+  });
+  test('the overhang can be limited', () => { for (const max of [0, 1]) expect(Math.max(...snowDrift(SNOW_ROWS_MAX, 400, max).down)).toBe(max); });
   test('snow adds on while it snows, faster when heavier', () => {
     const after = (i: 1 | 2 | 3) => stepSnow(0, 60, snow(i));
     expect(after(1)).toBeGreaterThan(0); expect(after(2)).toBeGreaterThan(after(1)); expect(after(3)).toBeGreaterThan(after(2));
@@ -73,7 +93,7 @@ describe('fog and dimming', () => {
 
 describe('drawScene leaves the sea and the text area alone', () => {
   type Call = string;
-  const record = (weather: Weather, snowLevel = 0): { hy: number; below: Call[]; all: Call[] } => {
+  const record = (weather: Weather, snowLevel = 0, textFrac = 0.3): { hy: number; below: Call[]; all: Call[] } => {
     const calls: Call[] = [], lowCalls: Call[] = []; let alpha = 1, style = '';
     const hy = Math.round(100 * 0.5);
     const ctx = {
@@ -82,14 +102,24 @@ describe('drawScene leaves the sea and the text area alone', () => {
       fillRect(x: number, y: number, w: number, h: number) { const c = `${x},${y},${w},${h},${style},${alpha}`; calls.push(c); if (y >= hy) lowCalls.push(c); if (y < hy && y + h > hy) lowCalls.push('CROSSES ' + c); },
     } as unknown as CanvasRenderingContext2D;
     const snap = buildSnapshot(new Date('2026-06-21T20:30:00Z'), 59.33, 18.07, 'Europe/Stockholm');
-    drawScene(ctx, snap, 160, 100, 0.5, 0.3, weather.cover, { w: 0, h: 0 }, 4, {} as CanvasImageSource, weather, false, snowLevel);
+    drawScene(ctx, snap, 160, 100, 0.5, textFrac, weather.cover, { w: 0, h: 0 }, 4, {} as CanvasImageSource, weather, false, snowLevel);
     return { hy, below: lowCalls, all: calls };
   };
-  test('heavy rain, fog and deep snow change nothing at or below the horizon', () => {
-    const fair = record(FAIR), storm = record(W({ precip: 'rain', intensity: 3, fog: true, cover: 1 }), 3);
+  test('heavy rain and fog change nothing at or below the horizon', () => {
+    const fair = record(FAIR), storm = record(W({ precip: 'rain', intensity: 3, fog: true, cover: 1 }));
     expect(storm.below).toEqual(fair.below);
     expect(storm.below.filter(c => c.startsWith('CROSSES'))).toEqual([]);
     expect(storm.all.length).toBeGreaterThan(fair.all.length); // and it did draw something above
+  });
+  test('deep snow spills just over the edge, never as far as the text, and is drawn last', () => {
+    for (const textFrac of [0.3, 0.04]) {
+      const bare = record(FAIR, 0, textFrac), deep = record(FAIR, SNOW_ROWS_MAX, textFrac), added = deep.all.slice(bare.all.length);
+      expect(deep.all.slice(0, bare.all.length)).toEqual(bare.all); // everything else is untouched and underneath
+      const bottoms = added.map(c => { const [, y, , h] = c.split(',').map(Number); return y! + h!; });
+      const textTop = deep.hy + Math.floor(textFrac * (100 - deep.hy)) + 3; // where the readout starts
+      expect(Math.max(...bottoms)).toBeGreaterThan(deep.hy);
+      expect(Math.max(...bottoms)).toBeLessThanOrEqual(Math.min(deep.hy + SNOW_DOWN_MAX, textTop - 3));
+    }
   });
 });
 

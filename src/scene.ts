@@ -13,7 +13,7 @@ import type { Snapshot } from './snapshot.ts';
 import { FAIR } from './weather/conditions.ts';
 import type { Weather } from './weather/conditions.ts';
 import { cloudPuffs, deckWash, WASH_MAX } from './weather/clouds.ts';
-import { bodyDim, fogAlpha, precipParticles, snowColumns } from './weather/layers.ts';
+import { bodyDim, fogAlpha, precipParticles, snowDrift } from './weather/layers.ts';
 
 export { horizonColor, skyColor } from './palette.ts';
 const RAD = Math.PI / 180;
@@ -144,6 +144,19 @@ function drawBank(ctx: CanvasRenderingContext2D, w: number, horizonY: number, sp
   }
 }
 
+/** Snow lying along the horizon: a lit top, a slightly shaded body, and a darker lip where it hangs over onto the sea. */
+function drawSnow(ctx: CanvasRenderingContext2D, w: number, hy: number, level: number, maxDown: number, t: Tonal): void {
+  const { up, down } = snowDrift(level, w, maxDown);
+  const lit = mix('#ffffff', t.horizon, 0.2), body = mix('#ffffff', t.horizon, 0.36), lip = mix('#ffffff', t.horizon, 0.55);
+  for (let x = 0; x < w; x++) {
+    const above = up[x]!, below = down[x]!;
+    if (above === 0) continue;
+    px(ctx, x, hy - above, lit, SNOW_MAX);
+    if (above + below > 1) px(ctx, x, hy - above + 1, body, SNOW_MAX, 1, above + below - 1);
+    if (below > 0) px(ctx, x, hy + below - 1, lip, SNOW_MAX);
+  }
+}
+
 /** The still part of the scene (sky bands and sea), drawn once per minute or resize and reused by every frame. */
 export function makeBase(w: number, h: number, horizon: number, textFrac: number, t: Tonal): HTMLCanvasElement {
   const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
@@ -200,11 +213,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, snap: Snapshot, w: numb
   // the near bank in front: low, darker and see-through (the sun glows through it as it sets), and, like the far one, still (the streak clouds above, the stars and the water carry the motion)
   drawBank(ctx, w, hy, banks.near, nearStep, 11, mix(t.nearTint, t.horizon, 0.45), nearBankAlpha(bc));
 
-  // weather, above the horizon only (the text sits on the sea): a low fog wash, snow lying on the ground, rain or snow falling to the horizon
+  // weather, above the horizon only (the text sits on the sea): a low fog wash, rain or snow falling to the horizon
   { const fog = fogAlpha(weather), fogRows = Math.round(hy * 0.4);
     if (fog > 0) for (let i = 0; i < fogRows; i++) px(ctx, 0, hy - 1 - i, mix(t.horizon, '#ffffff', 0.4), fog * (1 - i / fogRows), w, 1);
-    const cols = Math.ceil(w / nearStep), heights = snowColumns(snowLevel, cols);
-    heights.forEach((rows, c) => { if (rows > 0) px(ctx, c * nearStep, hy - rows, mix('#ffffff', t.horizon, 0.3), SNOW_MAX, nearStep, rows); });
     const flake = weather.precip === 'snow' ? '#ffffff' : mix('#ffffff', t.horizon, 0.45);
     for (const p of precipParticles(weather, w, hy, time, still)) px(ctx, p.x, p.y, flake, p.alpha, 1, p.len);
   }
@@ -223,6 +234,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, snap: Snapshot, w: numb
       if (s.visible && s.y - sunR < hy) reflect(sunR, t.sun, 1); else if (m.visible && m.y - moonR < hy) reflect(moonR, '#eef0ff', 0.8);
     } }
   px(ctx, 0, hy, mix(t.horizon, t.nearTint, 0.5), 0.9, w, 1); // the seam
+  drawSnow(ctx, w, hy, snowLevel, Math.floor(textFrac * (h - hy)), t); // last: it lies on the edge and hangs over it, short of the text
 }
 
 /** A tiny pixel moon showing the phase, for the readout (draw onto an 11x11 canvas). */

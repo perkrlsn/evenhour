@@ -25,16 +25,35 @@ export function precipParticles(w: Weather, width: number, horizonY: number, t: 
   return out;
 }
 
-export const SNOW_ROWS_MAX = 4; // the deepest the ridge gets, in logical pixel rows
+export const SNOW_ROWS_MAX = 4;  // the most that builds up (the units of `level`)
+export const SNOW_UP_MAX = 8;    // the tallest a drift stands above the horizon, in logical pixel rows
+export const SNOW_DOWN_MAX = 3;  // the furthest it hangs over the edge
+
+/** Smooth 0..1 noise along the horizon: random values every `span` columns, eased in between. Does not depend on the width. */
+function drift(x: number, span: number, seed: number): number {
+  const i = Math.floor(x / span), f = x / span - i, e = f * f * (3 - 2 * f);
+  return hash(i, seed) * (1 - e) + hash(i + 1, seed) * e;
+}
 
 /**
- * Snow lying on the ground, as a still ridge along the horizon, one height per column. `level` is how much has built up (in rows,
- * 0..SNOW_ROWS_MAX). Each column has its own fixed threshold, so as the level rises the ridge fills in column by column: a dusting
- * first lands on some columns only, then spreads, then thickens. A column never loses snow while the level only rises.
+ * Snow lying on the ground, one entry per pixel column: `up` rows above the horizon, `down` rows hanging over the edge (from the
+ * horizon row downwards). `level` is how much has built up (0..SNOW_ROWS_MAX). Broad drifts with smaller lumps on them and a few bare hollows: a dusting
+ * lands on the drift tops first, then spreads and thickens, and the biggest drifts sag over the edge. A column never loses snow
+ * while the level only rises. `maxDown` keeps the overhang clear of whatever is written below.
  */
-export function snowColumns(level: number, cols: number): number[] {
+export function snowDrift(level: number, cols: number, maxDown: number = SNOW_DOWN_MAX): { up: number[]; down: number[] } {
   const l = Number.isFinite(level) ? Math.max(0, Math.min(SNOW_ROWS_MAX, level)) : 0;
-  return Array.from({ length: cols }, (_, c) => (l >= SNOW_ROWS_MAX ? SNOW_ROWS_MAX : Math.min(SNOW_ROWS_MAX, Math.floor(l + hash(c, 9)))));
+  const limit = Math.max(0, Math.min(SNOW_DOWN_MAX, Math.floor(maxDown)));
+  const up = Array.from({ length: cols }, (_, c) => {
+    const n = 0.65 * drift(c, 27, 9) + 0.35 * drift(c, 9, 10), shape = Math.max(0, Math.min(1, (n - 0.5) * 1.5 + 0.5)); // stretched, so there are real hollows and mounds
+    const rows = l * 2.3 * Math.pow(shape, 1.5) + 0.8 * hash(c >> 2, 11) + 0.1 * l / SNOW_ROWS_MAX; // a little roughness, four columns at a time
+    return l === 0 ? 0 : Math.max(0, Math.min(SNOW_UP_MAX, Math.floor(rows)));
+  });
+  const down = up.map((rows, c) => {
+    const sag = Math.max(0, drift(c, 9, 12) - 0.5) * 8 * Math.max(0, l - 1.5) / (SNOW_ROWS_MAX - 1.5);
+    return rows >= 2 ? Math.min(limit, Math.floor(sag)) : 0;
+  });
+  return { up, down };
 }
 
 const SNOW_RATE = [0, 1 / 90, 1 / 45, 1 / 25]; // rows per second while it snows: light, moderate, heavy (a visible change in minutes)
