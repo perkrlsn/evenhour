@@ -31,7 +31,7 @@
 @media (max-height: 640px) and (max-width: 560px) { :root { --t-clock: 32px; --t-time: 16px; --gap: 20px; } .date { display: none; } } /* small phones */
 @media (min-width: 700px) and (min-height: 700px) { :root { --t-clock: 56px; --t-time: 32px; --t-label: 16px; --t-place: 24px; --gap: 36px; } }
 @media (min-width: 1400px) and (min-height: 1000px) { :root { --t-clock: 64px; --t-time: 40px; --t-label: 16px; --t-place: 24px; --t-prose: 24px; --gap: 44px; --icon: 33px; --measure: 760px; } }
-@media (min-width: 2000px) and (min-height: 1200px) { :root { --t-clock: 96px; --t-time: 56px; --t-label: 24px; --t-place: 32px; --t-prose: 32px; --gap: 56px; --icon: 44px; --measure: 1000px; } }
+@media (min-width: 2000px) and (min-height: 1360px) { :root { --t-clock: 96px; --t-time: 56px; --t-label: 24px; --t-place: 32px; --t-prose: 32px; --gap: 56px; --icon: 44px; --measure: 1000px; } }
 @media (max-height: 520px) { :root { --hf: 0.4; --t-clock: 32px; --t-time: 16px; --t-label: 8px; --t-place: 16px; --gap: 18px; } .date { display: none; } }
 
 * { box-sizing: border-box; }
