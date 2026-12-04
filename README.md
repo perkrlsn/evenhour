@@ -19,11 +19,11 @@
 
 ## What it shows
 
-- **The sky as it is right now:** the sun and the moon where they really are, with the real phase of the moon drawn the way you would see it from where you are (flipped in the southern hemisphere, lying like a bowl in the tropics). The whole page takes its colours from the time of day.
+- **The sky right now:** the sun and moon where they are, with the moon's phase and tilt as seen from that place. The colours follow the time of day.
 - **Sunrise, sunset, moonrise and moonset** for the day, in the place's own time zone. When the moon has no rise or set today, the next one is shown with a small `+1`; near the poles it says the sun or moon is up or down all day.
-- **Weather, in the scene:** cloud, rain, snow, fog and snow on the ground, plus one short line such as `Overcast · 4°C`. Clouds pass in front of the sun and moon; snow builds up on the ground while it snows and melts slowly afterwards.
+- **Weather:** cloud, rain, snow and fog in the scene, plus a short line such as `Overcast, 4°C`. Snow settles in drifts along the horizon and melts slowly.
 - **Any place:** search any of ~70,000 cities (accents optional), type `lat, lon`, or use your location. Geolocated places are named `Near <city>`.
-- **°C or °F**: Celsius by default (Fahrenheit only if both your language region and time zone are in a °F country) until you choose.
+- **°C or °F**.
 
 Add `?at=2026-06-21T19:35:00Z` to the URL to look at another moment, and `&t=12` to freeze the animation at 12 seconds (handy for screenshots).
 
@@ -34,32 +34,21 @@ Evenhour is a progressive web app, so it can live on your home screen like any o
 - **iPhone and iPad (Safari):** tap Share, then **Add to Home Screen**. The settings panel reminds you.
 - **Android and desktop Chrome or Edge:** use **Install app** in the settings panel (or the browser's own install button).
 
-Installed, it opens full-screen with the sky behind the status bar. It also works offline after one visit: the page, the places you have looked at and the last weather are kept on the device. A city you have never searched for needs the network.
+It works offline after one visit. Searching for a new city needs the network.
 
 ## How it works
 
 Everything is computed in your browser; nothing needs a server.
 
-- **Astronomy** (`src/astro.ts`): sun and moon position, rise and set, and moon phase, from SunCalc/NOAA-style formulas. Rise and set times are found by scanning the local civil day (daylight-saving safe). The moon's tilt comes from the bright-limb angle minus the parallactic angle (`moonLimbDirection`).
-- **The scene** (`src/scene.ts`): a layered pixel canvas: sky bands, stars, streak clouds, the sun and moon clipped at the horizon, a cloud deck, haze banks, a calm sea with shimmer and a swaying reflection. Motion is slow, in whole pixels at about 12 fps. It stands still with `prefers-reduced-motion` and pauses in hidden tabs.
-- **City search without a server** (`src/cities/`): [GeoNames](https://www.geonames.org) cities are split at build time into ~830 small files, one per two-letter word prefix. The browser fetches only the file for what you typed. Raw coordinates get their time zone from [`@photostructure/tz-lookup`](https://github.com/photostructure/tz-lookup), loaded on demand.
-- **Weather** (`src/weather/`): the one third-party call, to [Open-Meteo](https://open-meteo.com) (free, no key). See below.
-- **Offline and install** (`src/pwa/`): a small hand-written service worker. The page loads from the network first (so a new deploy shows on the next online visit) and falls back to the cache; hashed build files are cached for good, city data is cached with a cap, and anything else (the weather request included) is never touched. The rules are plain functions with tests (`cache-rules.ts`).
-- **The keyboard:** on a phone the on-screen keyboard covers the scene instead of squeezing it: the viewport is set to `resizes-visual`, and a height-only resize while the search box has focus does not refit the canvas. The suggestion list is sized to the visible area above the keyboard.
-- **Accessibility:** all text is WCAG AAA (7:1 or better) over every moment of the day and night. The text colours are chosen from the scene's own hue and verified against the strongest thing any animated layer can put behind them. Weather layers are drawn above the horizon only, so they never sit behind text.
-- **No layout shift:** the sky is a fixed canvas, every text has a fixed-size box, and the settings panel and suggestions are overlays.
+- **Astronomy** (`src/astro.ts`): sun and moon position, rise and set, and moon phase, from SunCalc/NOAA-style formulas.
+- **The scene** (`src/scene.ts`): a layered pixel canvas. It stands still with `prefers-reduced-motion`.
+- **City search** (`src/cities/`): [GeoNames](https://www.geonames.org) cities, split at build time into small files by word prefix. Time zones for raw coordinates come from [`@photostructure/tz-lookup`](https://github.com/photostructure/tz-lookup).
+- **Weather** (`src/weather/`): [Open-Meteo](https://open-meteo.com), the only third-party call.
+- **Offline and install** (`src/pwa/`): a small hand-written service worker.
 
-### Being polite to Open-Meteo
+### Open-Meteo
 
-Weather is on by default and can be switched off in the settings panel. Your location is rounded to about 11 km before it is sent. The page is built to make very few requests:
-
-- Nearby places share one cached answer (coordinates rounded to 0.1°); answers are kept for 30 minutes for the 20 most recent places.
-- At most 1 request every 10 seconds and 30 an hour per browser, shared across tabs, with a short pause before fetching so that browsing the search list does not fetch for every city you pass.
-- No polling, and nothing at all while the tab is hidden.
-- After a failure it backs off for 5, then 15, then 60 minutes, and honours `Retry-After`.
-- If anything goes wrong the page shows fair weather and carries on.
-
-`src/weather/config.ts` holds a kill switch (`WEATHER_ENABLED`) and the base URL, so the requests can later be pointed at a small caching proxy.
+Weather can be switched off in the settings panel. Coordinates are rounded to 0.1° (about 11 km), answers are cached for 30 minutes, and each browser sends at most 30 requests an hour. `src/weather/config.ts` holds a kill switch and the base URL.
 
 ## Develop
 
