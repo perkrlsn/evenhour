@@ -9,8 +9,8 @@ const lum = (hex: string): number => { const n = parseInt(hex.slice(1), 16); ret
 const pal = (alt: number) => palette({ sun: { altitude: alt * D, azimuth: 0 } }, 0.4);
 
 describe('themeFor', () => {
-  test('dark sky -> dark panel, bright sky -> light panel', () => {
-    expect(lum(themeFor(pal(-30)).panelBg)).toBeLessThan(0.3); expect(lum(themeFor(pal(45)).panelBg)).toBeGreaterThan(0.6);
+  test('the panel is dark glass day and night, like the water', () => {
+    for (const alt of [-30, 0, 5, 45]) expect(lum(themeFor(pal(alt)).panelBg), `alt ${alt}`).toBeLessThan(0.3);
   });
   test('every text colour in the panel, tooltip and list is AAA (7:1) on every surface it sits on, all through the day', () => {
     for (let alt = -30; alt <= 60; alt += 1) {

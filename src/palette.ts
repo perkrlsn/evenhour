@@ -1,6 +1,6 @@
 // The scene's colours for any sun altitude, and text colours that are AAA (7:1) over what is really behind them.
 import { BLACK_DROP, WHITE_LIFT } from './limits.ts';
-import { AAA, READY, aaaReadyFor, luminance, mix, readableOn, lowestReadable } from './color.ts';
+import { AAA, aaaReadyFor, mix, readableOn, lowestReadable } from './color.ts';
 
 const RAD = Math.PI / 180;
 type Stop = readonly [deg: number, color: string];
@@ -23,6 +23,10 @@ export const horizonColor = (sunAltitude: number): string => ramp(HORIZON_STOPS,
 
 /** Text is held a little above AAA, so real pixels that differ slightly from the sampled ones still pass. */
 export const DIM_MIN = AAA + 0.3;
+/** The water behind the text is prepared to this ratio against white: a little over DIM_MIN, and no more, so it can stay bright. */
+const SEA_READY = AAA + 0.8;
+// the water behind the text in daylight, near and far down; brighter than text allows, so it is dimmed just enough
+const DAY_WATER_TOP = '#1a74d2', DAY_WATER_BOTTOM = '#0c3a73';
 
 /** The sky at height yFrac (0 at the top, 1 at the horizon): the band colour the scene draws. */
 export const skyAt = (t: { top: string; horizon: string }, yFrac: number): string => mix(t.top, t.horizon, Math.pow(Math.max(0, Math.min(1, yFrac)), 1.25));
@@ -40,7 +44,7 @@ export function moonVisibility(sunAltitude: number): { lit: number; dark: number
   return { lit: 1 - 0.55 * d, dark: 1 - 0.9 * d };
 }
 
-export interface Tonal { top: string; horizon: string; sun: string; farTint: string; nearTint: string; waterTop: string; waterBottom: string }
+export interface Tonal { top: string; horizon: string; sun: string; farTint: string; nearTint: string; waterTop: string; waterBottom: string; daylight: number }
 
 export function tonal(sunAltitude: number): Tonal {
   const deg = sunAltitude / RAD, dayW = smooth(4, 14, deg), nightW = 1 - smooth(-14, -4, deg);
@@ -49,7 +53,8 @@ export function tonal(sunAltitude: number): Tonal {
   return {
     top, horizon, sun: ramp(SUN_STOPS, sunAltitude),
     farTint: tint('#ffffff', '#f58a6b', '#3b4786'), nearTint: tint('#7f96bd', '#a83f5a', '#080c1f'),
-    waterTop: mix(horizon, tint('#4f86c8', '#c8505a', '#1a2150'), 0.55), waterBottom: mix(top, '#000000', 0.15)
+    waterTop: mix(horizon, tint('#4f86c8', '#c8505a', '#1a2150'), 0.55), waterBottom: mix(top, '#000000', 0.15),
+    daylight: smooth(-4, 20, deg)
   };
 }
 
@@ -62,17 +67,14 @@ export const seaColor = (t: Tonal, f: number): string => mix(t.waterTop, t.water
 const seaVariants = (c: string): string[] => [c, mix(c, '#ffffff', WHITE_LIFT), mix(c, '#000000', BLACK_DROP)];
 
 /**
- * The sea as drawn: its natural colour near the horizon, easing (by where the text starts, `textFrac`) into a tone where
- * AAA text is reachable even over the shimmer and reflection. Mid-tones are where neither black nor white can reach 7:1.
+ * The sea as drawn: its natural colour near the horizon, easing (by where the text starts, `textFrac`) into water that white
+ * text reaches AAA on, even over the shimmer and reflection. It lights up gradually as the sun climbs. The text is always light:
+ * a switch to dark text on pale water would have to jump, since halfway between neither can be read.
  */
 export function readySea(t: Tonal, f: number, textFrac: number): string {
-  const natural = seaColor(t, f), ready = aaaReadyFor(natural, seaVariants, READY, zoneSide(t));
+  const natural = seaColor(t, f), lit = mix(natural, mix(DAY_WATER_TOP, DAY_WATER_BOTTOM, f), t.daylight);
+  const ready = aaaReadyFor(lit, seaVariants, SEA_READY, 'dark');
   return mix(natural, ready, smooth(0, Math.max(0.02, textFrac), f));
-}
-
-/** One side for the whole text zone, so a single text colour can pass everywhere: dark sea (white-ish text) or light sea (dark text). */
-function zoneSide(t: Tonal): 'dark' | 'light' {
-  return luminance(seaColor(t, 0.6)) < 0.179 ? 'dark' : 'light'; // 0.179: where black and white text have equal contrast
 }
 
 /** Every colour that can appear behind the text (sampled down the text zone, with shimmer, reflection and shadow). */
@@ -82,7 +84,7 @@ export function textZoneBackgrounds(t: Tonal, textFrac: number): string[] {
   return out;
 }
 
-export interface TextPalette { fg: string; dim: string; line: string; icon: string; light: boolean }
+export interface TextPalette { fg: string; dim: string; line: string; icon: string }
 
 /**
  * Text colours in the scene's own hue, each the smallest shift from the horizon colour that reaches 7:1 against the
@@ -91,8 +93,7 @@ export interface TextPalette { fg: string; dim: string; line: string; icon: stri
  */
 export function textPalette(t: Tonal, textFrac: number, cornerFrac = 0.2): TextPalette {
   const bgs = textZoneBackgrounds(t, textFrac), fg = readableOn(bgs, t.horizon, DIM_MIN), dim = lowestReadable(fg, bgs, DIM_MIN);
-  const avg = bgs.reduce((s, b) => s + luminance(b), 0) / bgs.length;
   // The cog sits in the top-right corner: the sky changes down its height, so it must work against all of it.
   const corner = Array.from({ length: 9 }, (_, k) => skyAt(t, cornerFrac * k / 8));
-  return { fg, dim, line: fg, icon: readableOn(corner, t.horizon, 4.7), light: luminance(fg) > avg };
+  return { fg, dim, line: fg, icon: readableOn(corner, t.horizon, 4.7) };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { contrast, luminance } from './color.ts';
+import { contrast, luminance, parse } from './color.ts';
 import { DIM_MIN, horizonColor, moonVisibility, readySea, seaColor, skyAt, skyColor, textPalette, textZoneBackgrounds, tonal } from './palette.ts';
 
 const D = Math.PI / 180;
@@ -46,9 +46,7 @@ describe('text colours are AAA over everything that can be behind them', () => {
     const p = textPalette(tonal(0.5 * D), 0.4);
     expect(p.fg).not.toBe('#000000'); expect(p.fg).not.toBe('#ffffff');
   });
-  test('light text on dark scenes, dark text on bright scenes', () => {
-    expect(textPalette(tonal(-30 * D), 0.4).light).toBe(true); expect(textPalette(tonal(45 * D), 0.4).light).toBe(false);
-  });
+  test('the text is light all day', () => { for (let alt = -30; alt <= 60; alt += 3) expect(luminance(textPalette(tonal(alt * D), 0.4).fg), `alt ${alt}`).toBeGreaterThan(0.6); });
   test('dim text has a safety margin above AAA, because real pixels differ a little from the sampled ones', () => {
     expect(DIM_MIN).toBeGreaterThanOrEqual(7.3);
     for (let alt = -30; alt <= 60; alt += 3) {
@@ -77,5 +75,22 @@ describe('moonVisibility: the moon in daylight is a pale ghost', () => {
   test('twilight sits between the two, and garbage input is harmless', () => {
     const tw = moonVisibility(2 * D); expect(tw.lit).toBeLessThan(1); expect(tw.lit).toBeGreaterThan(moonVisibility(50 * D).lit);
     expect(moonVisibility(NaN)).toEqual({ lit: 1, dark: 1 });
+  });
+});
+
+describe('nothing jumps as the sun moves', () => {
+  const step = (a: string, b: string): number => Math.max(...parse(a).map((v, i) => Math.abs(v - parse(b)[i]!)));
+  test('text and water change by a few shades at a time, at any height of the sun', () => {
+    for (const textFrac of [0.05, 0.3, 0.6]) for (let alt = -20; alt < 40; alt += 0.1) {
+      const at = (a: number): string[] => { const t = tonal(a * D), p = textPalette(t, textFrac); return [p.fg, p.dim, ...[0, 0.1, 0.4, 0.7, 1].map(f => readySea(t, f, textFrac))]; };
+      const now = at(alt), next = at(alt + 0.1);
+      now.forEach((c, i) => expect(step(c, next[i]!), `alt ${alt} colour ${i}`).toBeLessThanOrEqual(6));
+    }
+  }, 60_000);
+  test('the water lights up gradually with the sun, and stays blue by day', () => {
+    const water = (alt: number): string => readySea(tonal(alt * D), 0.4, 0.3);
+    let prev = 0; for (const alt of [-20, 5, 12, 30]) { const l = luminance(water(alt)); expect(l, `alt ${alt}`).toBeGreaterThanOrEqual(prev); prev = l; }
+    expect(luminance(water(30))).toBeGreaterThan(luminance(water(-20)) * 2);
+    const [r, , b] = parse(water(30)); expect(b).toBeGreaterThan(r * 2.5);
   });
 });
