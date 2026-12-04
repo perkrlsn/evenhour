@@ -23,16 +23,17 @@
   /* sizes: multiples of 8 keep pixel fonts crisp. Phones first; larger tiers and the short-landscape tier override below. */
   --hf: 0.58;               /* where the horizon sits, as a fraction of the page height: mirrors horizonFraction() in scene.ts */
   --vh: 100%;               /* the page height; an installed app uses the large viewport (below) */
-  --t-clock: 40px; --t-time: 24px; --t-label: 8px; --t-place: 16px; --t-prose: 16px;
+  --t-clock: 40px; --t-time: 24px; --t-label: 12px; --t-place: 18px; --t-prose: 18px;
   --gap: 28px; --icon: 22px; --measure: 640px;
 }
 /* Height tiers (also mirrored by horizonFraction): shorter viewports lift the horizon so the readout always fits. */
 @media (max-height: 820px) { :root { --hf: 0.5; } }
+@media (max-height: 700px) { :root { --t-clock: 32px; --gap: 18px; } } /* shorter screens: a smaller clock makes room for the readable labels */
 @media (max-height: 640px) and (max-width: 560px) { :root { --t-clock: 32px; --t-time: 16px; --gap: 20px; } .date { display: none; } } /* small phones */
-@media (min-width: 700px) and (min-height: 700px) { :root { --t-clock: 56px; --t-time: 32px; --t-label: 16px; --t-place: 24px; --gap: 36px; } }
+@media (min-width: 700px) and (min-height: 700px) { :root { --t-clock: 56px; --t-time: 32px; --t-label: 16px; --t-place: 24px; --t-prose: 16px; --gap: 36px; } }
 @media (min-width: 1400px) and (min-height: 1000px) { :root { --t-clock: 64px; --t-time: 40px; --t-label: 16px; --t-place: 24px; --t-prose: 24px; --gap: 44px; --icon: 33px; --measure: 760px; } }
 @media (min-width: 2000px) and (min-height: 1360px) { :root { --t-clock: 96px; --t-time: 56px; --t-label: 24px; --t-place: 32px; --t-prose: 32px; --gap: 56px; --icon: 44px; --measure: 1000px; } }
-@media (max-height: 520px) { :root { --hf: 0.4; --t-clock: 32px; --t-time: 16px; --t-label: 8px; --t-place: 16px; --gap: 18px; } .date { display: none; } }
+@media (max-height: 520px) { :root { --hf: 0.4; --t-clock: 32px; --t-time: 16px; --t-label: 12px; --gap: 14px; } .date { display: none; } }
 
 * { box-sizing: border-box; }
 /* An installed iOS app can report a window shorter than the screen (a blank strip where the browser toolbar would be). In standalone mode the page and the canvas use the large viewport instead. */

@@ -28,3 +28,12 @@ describe('the settings panel on a phone (max-width 520px)', () => {
 test('the search field text is never smaller than 16px anywhere', () => {
   for (const m of css.matchAll(/#q\s*\{([^}]*)\}/g)) { const f = /font:\s*\d+\s+(\d+)px/.exec(m[1]!), s = /font-size:\s*(\d+)px/.exec(m[1]!); for (const x of [f?.[1], s?.[1]]) if (x) expect(Number(x)).toBeGreaterThanOrEqual(16); }
 });
+
+test('readout text on a phone is large enough to read', () => {
+  const base = /:root \{([^}]*--t-clock[^}]*)\}/.exec(css)![1]!;
+  const px = (block: string, name: string): number => Number(new RegExp(`--${name}:\\s*(\\d+)px`).exec(block)?.[1]);
+  expect(px(base, 't-label')).toBeGreaterThanOrEqual(12);  // Sunrise, Moonrise ...
+  expect(px(base, 't-place')).toBeGreaterThanOrEqual(18);  // place and weather
+  expect(px(base, 't-prose')).toBeGreaterThanOrEqual(18);  // moon phase
+  for (const m of css.matchAll(/--t-label:\s*(\d+)px/g)) expect(Number(m[1])).toBeGreaterThanOrEqual(12); // short and sideways screens too
+});

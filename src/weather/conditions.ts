@@ -46,7 +46,7 @@ export function formatTemp(tempC: number | null, unit: 'C' | 'F'): string {
   return `${v === 0 ? 0 : v}°${unit}`;
 }
 
-export const summary = (w: Weather, unit: 'C' | 'F'): string => [w.label, formatTemp(w.tempC, unit)].filter(Boolean).join(' · ');
+export const summary = (w: Weather, unit: 'C' | 'F'): string => [w.label, formatTemp(w.tempC, unit)].filter(Boolean).join(', ');
 
 const US_ZONES = /^(America\/(New_York|Chicago|Denver|Phoenix|Los_Angeles|Anchorage|Detroit|Boise|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak|Menominee|Indiana\/.+|Kentucky\/.+|North_Dakota\/.+)|Pacific\/Honolulu)$/;
 /** Celsius unless the language region AND the device's time zone both say a Fahrenheit country: many browsers elsewhere are set to English (US). */

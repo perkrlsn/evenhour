@@ -47,7 +47,8 @@ describe('temperature', () => {
     expect(formatTemp(-0.4, 'C')).toBe('0°C'); expect(formatTemp(null, 'C')).toBe('');
   });
   test('summary joins label and temperature', () => {
-    expect(summary({ ...FAIR, label: 'Overcast', tempC: 3 }, 'C')).toBe('Overcast · 3°C');
+    expect(summary({ ...FAIR, label: 'Overcast', tempC: 3 }, 'C')).toBe('Overcast, 3°C');
+    expect(summary({ ...FAIR, label: 'Snow', tempC: -2 }, 'C')).toBe('Snow, -2°C'); // no dash-like dot before the number: it read as a minus sign
     expect(summary({ ...FAIR, label: 'Overcast', tempC: null }, 'C')).toBe('Overcast');
   });
   test('Fahrenheit only when the language region AND the time zone are both in a Fahrenheit country', () => {
