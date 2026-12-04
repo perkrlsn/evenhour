@@ -76,7 +76,7 @@ describe('snow on the ground builds up bit by bit', () => {
     expect(after(1)).toBeGreaterThan(0); expect(after(2)).toBeGreaterThan(after(1)); expect(after(3)).toBeGreaterThan(after(2));
   });
   test('it stays when the snow stops, melts only slowly, never below zero or above the cap', () => {
-    expect(stepSnow(2, 60, FAIR)).toBeCloseTo(1.8, 5); expect(stepSnow(2, 60, FAIR)).toBeLessThan(2);
+    expect(stepSnow(2, 3600, FAIR)).toBeCloseTo(2 - 1 / 3, 5);
     expect(stepSnow(0.001, 600, FAIR)).toBe(0); expect(stepSnow(SNOW_ROWS_MAX, 6000, snow(3))).toBe(SNOW_ROWS_MAX);
     expect(stepSnow(1, 0, snow(3))).toBe(1); expect(stepSnow(1, NaN, snow(3))).toBe(1); expect(stepSnow(NaN, 10, snow(3))).toBeGreaterThanOrEqual(0);
   });
@@ -88,6 +88,15 @@ describe('fog and dimming', () => {
   test('bodies are not dimmed in clear weather, and dim more with cloud, never past the cap', () => {
     expect(bodyDim(W({ cover: 0.1 }))).toBe(0); expect(bodyDim(W({ cover: 0.6 }))).toBeGreaterThan(0);
     expect(bodyDim(W({ cover: 1 }))).toBeGreaterThan(bodyDim(W({ cover: 0.6 }))); expect(bodyDim(W({ cover: 1, fog: true }))).toBeLessThanOrEqual(DIM_MAX);
+  });
+});
+
+describe('fading', () => {
+  test('flakes, fog and dimming scale with how far in they are', () => {
+    const full = precipParticles(snow2, 200, 80, 0, true), half = precipParticles({ ...snow2, precipAmount: 0.5 }, 200, 80, 0, true);
+    expect(half).toHaveLength(full.length); half.forEach((p, i) => expect(p.alpha).toBeCloseTo(full[i]!.alpha / 2));
+    expect(fogAlpha(W({ fog: true, fogAmount: 0.5 }))).toBeCloseTo(fogAlpha(W({ fog: true })) / 2);
+    expect(bodyDim(W({ cover: 0, fog: true, fogAmount: 0.5 }))).toBeCloseTo(bodyDim(W({ cover: 0, fog: true })) / 2);
   });
 });
 

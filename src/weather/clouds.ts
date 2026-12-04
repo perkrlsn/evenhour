@@ -37,9 +37,11 @@ export function cloudPuffs(cover: number, w: number, hy: number, t: number, stil
   if (f <= 0 || w < 8 || hy < 10) return [];
   const out: Puff[] = [];
   LAYERS.forEach((L, layer) => {
-    const u = Math.min(3, Math.max(2, Math.round(hy * L.u))), maxPx = L.wMax * u, span = w + maxPx, avgPx = (L.wMin + L.wMax) / 2 * u, n = Math.max(1, Math.round(f * L.k * w / avgPx));
+    const u = Math.min(3, Math.max(2, Math.round(hy * L.u))), maxPx = L.wMax * u, span = w + maxPx, avgPx = (L.wMin + L.wMax) / 2 * u, n = Math.max(1, Math.round(L.k * w / avgPx)); // as many places as at overcast; cover decides which are filled
     for (let i = 0; i < n; i++) {
-      const id = layer * 1000 + i, nb = L.wMin + Math.floor(hash(id, 1) * (L.wMax - L.wMin + 1)), tall = 0.8 + hash(id, 2) * 1.3;
+      const id = layer * 1000 + i;
+      if (hash(id, 6) >= f) continue; // clouds come and go one at a time as cover changes: the rest stay put
+      const nb = L.wMin + Math.floor(hash(id, 1) * (L.wMax - L.wMin + 1)), tall = 0.8 + hash(id, 2) * 1.3;
       const cap = Math.max(1, Math.floor(hy * 0.45 / u)), heights = silhouette(id, nb, tall).map(h => Math.min(h, cap)), maxH = Math.max(...heights);
       if (maxH < 1) continue;
       const x0 = ((i + hash(id, 3) * 0.7) / n) * span, speed = L.speed * (0.8 + hash(id, 4) * 0.4);

@@ -20,7 +20,7 @@ export function precipParticles(w: Weather, width: number, horizonY: number, t: 
     const len = rain ? 2 + Math.floor(hash(i, 3) * 2) : 1, fall = Math.max(1, horizonY - len), speed = rain ? 38 + hash(i, 4) * 26 : 5 + hash(i, 4) * 6;
     const y = (Math.floor(hash(i, 1) * fall) + (still ? 0 : driftPx(t, speed, fall))) % fall;
     const sway = rain || still ? 0 : Math.round(Math.sin(t * (0.5 + hash(i, 5)) + hash(i, 6) * 6.28));
-    out.push({ x: Math.min(width, Math.max(0, Math.floor(hash(i, 2) * width) + sway)), y, len, alpha: Math.min(PRECIP_MAX, (rain ? 0.28 : 0.5) + hash(i, 7) * 0.2) });
+    out.push({ x: Math.min(width, Math.max(0, Math.floor(hash(i, 2) * width) + sway)), y, len, alpha: Math.min(PRECIP_MAX, (rain ? 0.28 : 0.5) + hash(i, 7) * 0.2) * (w.precipAmount ?? 1) });
   }
   return out;
 }
@@ -56,8 +56,8 @@ export function snowDrift(level: number, cols: number, maxDown: number = SNOW_DO
   return { up, down };
 }
 
-const SNOW_RATE = [0, 1 / 90, 1 / 45, 1 / 25]; // rows per second while it snows: light, moderate, heavy (a visible change in minutes)
-const MELT_RATE = 1 / 300;                    // rows per second when it is not snowing: it lingers for a while
+const SNOW_RATE = [0, 1 / 3600, 2 / 3600, 3 / 3600]; // rows per second while it snows: light, moderate, heavy (one to three rows an hour)
+const MELT_RATE = 1 / (3 * 3600);                    // rows per second when it is not snowing: a deep cover lasts half a day
 
 /** How the build-up changes over `dtSec` seconds. Snow adds on; with no snowfall it melts away slowly. */
 export function stepSnow(level: number, dtSec: number, w: Weather): number {
@@ -66,10 +66,10 @@ export function stepSnow(level: number, dtSec: number, w: Weather): number {
   return Math.max(0, Math.min(SNOW_ROWS_MAX, next));
 }
 
-export const fogAlpha = (w: Weather): number => (w.fog ? FOG_MAX : 0);
+export const fogAlpha = (w: Weather): number => (w.fog ? FOG_MAX * (w.fogAmount ?? 1) : 0);
 
 /** How much cloud dims the sun and moon (0 in clear weather). */
 export function bodyDim(w: Weather): number {
   const c = Math.max(0, Math.min(1, w.cover)), cloud = DIM_MAX * Math.max(0, c - 0.3) / 0.7;
-  return Math.min(DIM_MAX, w.fog ? Math.max(cloud, DIM_MAX * 0.8) : cloud);
+  return Math.min(DIM_MAX, w.fog ? Math.max(cloud, DIM_MAX * 0.8 * (w.fogAmount ?? 1)) : cloud);
 }

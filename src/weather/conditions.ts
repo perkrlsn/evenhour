@@ -8,6 +8,8 @@ export interface Weather {
   fog: boolean;
   label: string;
   tempC: number | null;
+  precipAmount?: number;          // 0..1 while rain or snow fades in or out (absent: 1)
+  fogAmount?: number;             // the same for fog
 }
 
 export const FAIR: Weather = { cover: 0.2, precip: 'none', intensity: 0, fog: false, label: 'Clear', tempC: null };

@@ -93,6 +93,15 @@ describe('cloud variety', () => {
   });
 });
 
+describe('cover changing', () => {
+  test('clouds appear without the others moving', () => {
+    const place = (cover: number) => new Map(cloudPuffs(cover, W, HY, 0, true).map(p => [`${p.id}:${p.y}:${p.x}:${p.w}`, true]));
+    const some = place(0.5), more = place(0.8);
+    expect(some.size).toBeGreaterThan(0); expect(more.size).toBeGreaterThan(some.size);
+    for (const k of some.keys()) expect(more.has(k)).toBe(true);
+  });
+});
+
 describe('deckWash: the grey wash over the sky', () => {
   test('none until it is properly cloudy, then grows, and stays modest', () => {
     expect(deckWash(0.2)).toBe(0); expect(deckWash(0.5)).toBeGreaterThan(0); expect(deckWash(1)).toBeGreaterThan(deckWash(0.5)); expect(deckWash(1)).toBeLessThanOrEqual(0.7); expect(deckWash(NaN)).toBe(0);
