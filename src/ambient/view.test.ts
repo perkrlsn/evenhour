@@ -13,6 +13,7 @@ describe('sizes', () => {
       expect(s.clock * 4, at).toBeLessThanOrEqual(w * 0.9); expect(s.line, at).toBeGreaterThanOrEqual(16);
       expect(s.clock % 8, at).toBe(0); expect(s.line % 8, at).toBe(0);
       if (h >= 750) expect(s.clock, at).toBeGreaterThanOrEqual(64);
+      if (h >= 750 && w >= 1000) expect(s.line, at).toBeGreaterThanOrEqual(24); // read from across a room
     }
   });
 });

@@ -15,7 +15,7 @@ const eights = (v: number): number => Math.floor(v / 8) * 8;
 export function ambientSizes(width: number, height: number): { clock: number; line: number; gap: number } {
   const room = (1 - ambientHorizon(height)) * height - 8, gap = Math.max(8, Math.round(room * 0.08));
   let clock = Math.max(32, eights(Math.min(width * 0.9 / 4, room * 0.55 / 1.4)));
-  const lineFor = (c: number): number => Math.max(16, eights(Math.min(c / 4, width / 18)));
+  const lineFor = (c: number): number => Math.max(16, eights(Math.min(c / 3, width / 18)));
   while (clock > 32 && gap + clock * 1.4 + lineFor(clock) * 5 > room) clock -= 8; // clock with its margin, place, date and the last line
   return { clock, line: lineFor(clock), gap };
 }

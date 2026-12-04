@@ -25,6 +25,7 @@
 - **Any place:** search any of ~70,000 cities (accents optional), type `lat, lon`, or use your location. Geolocated places are named `Near <city>`.
 - **°C or °F**.
 - **Almanac:** on special days the moon line says so, such as a meteor shower or the shortest day.
+- **Ambient mode:** a quiet, full-screen view to leave on at home. Switch it on in settings.
 - **Time travel:** drag the sky, or use the arrow keys, to see today and tomorrow.
 
 Add `?at=2026-06-21T19:35:00Z` to the URL to look at another moment, and `&t=12` to freeze the animation at 12 seconds (handy for screenshots).
