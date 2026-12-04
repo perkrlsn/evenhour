@@ -42,3 +42,7 @@ test('a drag on the sky is ours, and the phase line\'s alternatives share one bo
   expect(rule(css, '#sky')).toMatch(/touch-action:\s*pan-y pinch-zoom/); // sideways is ours; zooming stays the browser's
   expect(rule(css, '.phase-wrap > :not(.tip)')).toMatch(/grid-area:\s*1\s*\/\s*1/);
 });
+
+test('on a screen turned sideways the tooltip scrolls instead of running off the top', () => {
+  expect(css).toMatch(/@media \(max-height: 520px\) \{ \.tip \{[^}]*max-height:\s*66vh;[^}]*overflow-y:\s*auto/);
+});

@@ -84,6 +84,7 @@ button { font-family: inherit; }
   background: var(--panel-solid); color: var(--panel-fg); border: 1px solid var(--panel-border); box-shadow: 0 12px 40px rgba(0, 0, 0, .3); font-size: var(--t-prose);
   opacity: 0; visibility: hidden; transform: translate(-50%, 4px); transition: opacity .15s, transform .15s, visibility .15s; pointer-events: none; }
 .phase-wrap[data-open] .tip { opacity: 1; visibility: visible; transform: translate(-50%, 0); pointer-events: auto; }
+@media (max-height: 520px) { .tip { max-height: 66vh; overflow-y: auto; } } /* sideways phones: scroll rather than run off the top */
 .tip-title { margin: 0 0 .4em; font: 400 calc(var(--t-prose) * .75)/1.4 var(--font-pixel); letter-spacing: .1em; text-transform: uppercase; color: var(--panel-dim); }
 .tip-blurb { margin: 0 0 .8em; line-height: 1.35; }
 .tip-rows { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: .25em 1em; }
