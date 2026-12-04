@@ -37,3 +37,8 @@ test('readout text on a phone is large enough to read', () => {
   expect(px(base, 't-prose')).toBeGreaterThanOrEqual(18);  // moon phase
   for (const m of css.matchAll(/--t-label:\s*(\d+)px/g)) expect(Number(m[1])).toBeGreaterThanOrEqual(12); // short and sideways screens too
 });
+
+test('a drag on the sky is ours, and the phase line\'s alternatives share one box so nothing moves', () => {
+  expect(rule(css, '#sky')).toMatch(/touch-action:\s*none/);
+  expect(rule(css, '.phase-wrap > :not(.tip)')).toMatch(/grid-area:\s*1\s*\/\s*1/);
+});

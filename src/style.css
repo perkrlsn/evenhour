@@ -43,7 +43,7 @@ html { background: #1b2250; } /* a dark sky before any script runs: no white fla
 html, body { margin: 0; height: 100%; overflow: hidden; color: var(--fg); font-family: var(--font-text); }
 button { font-family: inherit; }
 
-#sky { position: fixed; top: 0; left: 0; width: 100%; height: var(--vh); image-rendering: pixelated; }
+#sky { position: fixed; top: 0; left: 0; width: 100%; height: var(--vh); image-rendering: pixelated; touch-action: none; } /* a drag on the sky moves through time */
 
 /* ---- readout: under the horizon ---- */
 .readout { position: fixed; left: 0; right: 0; top: calc(var(--hf) * var(--vh) + var(--gap)); display: flex; flex-direction: column; align-items: center; padding: 0 max(16px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left)); color: var(--fg); }
@@ -62,7 +62,13 @@ button { font-family: inherit; }
 @media (max-width: 560px) { .times { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cell:nth-child(3) { border-left: 0; } }
 
 /* ---- moon phase line + tooltip ---- */
-.phase-wrap { position: relative; margin-top: calc(var(--t-time) * .8); display: flex; justify-content: center; }
+.phase-wrap { position: relative; margin-top: calc(var(--t-time) * .8); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.phase-wrap > :not(.tip) { grid-area: 1 / 1; } /* one box, several contents: switching never moves anything */
+.scrub-bar { display: flex; align-items: center; justify-content: center; gap: .6em; height: 2.2em; font-size: var(--t-prose); color: var(--dim); white-space: nowrap; visibility: hidden; }
+.scrub-bar button { height: 100%; padding: 0 .4em; background: none; border: 0; color: var(--fg); font: inherit; text-decoration: underline; cursor: pointer; }
+.scrub-bar button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.phase-wrap[data-scrubbed] .phase { visibility: hidden; }
+.phase-wrap[data-scrubbed] .scrub-bar { visibility: visible; }
 .phase { display: grid; grid-template-columns: var(--icon) minmax(0, 1fr) 1.4em; align-items: center; column-gap: .6em; text-align: center; width: min(100%, 19em); height: 2.2em; padding: 0 .4em; background: none; border: 0; color: var(--dim); font: 400 var(--t-prose)/1 var(--font-text); cursor: pointer; max-width: 100%; }
 .phase:hover, .phase:focus-visible, .phase[aria-expanded="true"] { color: var(--fg); }
 .phase:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }

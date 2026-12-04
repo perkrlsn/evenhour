@@ -22,8 +22,9 @@ import { themeFor } from './theme.ts';
 import { registerServiceWorker } from './pwa/register.ts';
 import { createInstallPrompt, showIosHint } from './pwa/install.ts';
 import { FAIR, summary } from './weather/conditions.ts';
-import { stepSnow } from './weather/layers.ts';
-import type { Weather } from './weather/conditions.ts';
+import type { Forecast, Weather } from './weather/conditions.ts';
+import { snowLevelAt, weatherAt } from './weather/timeline.ts';
+import { createScrub, dayWord, dragTime, isScrubDrag, scrubRange, stepTime } from './scrub.ts';
 import { loadPrefs, savePrefs } from './weather/prefs.ts';
 import { createWeatherService } from './weather/service.ts';
 
@@ -37,7 +38,8 @@ const HINT = 'Search any city, or type lat, lon';
 
 const DEFAULT: Place = { lat: 51.51, lon: -0.13, tz: 'Europe/London', label: 'London, United Kingdom' };
 let loc: Place = DEFAULT, located = false, snap: Snapshot | null = null;
-let snowLevel = 0; // snow lying on the ground: starts at zero for every place you look at, builds up while it snows, melts slowly after
+let snowLevel = 0; // snow lying on the ground at the shown moment, worked out from the hourly data
+let forecast: Forecast | null = null; // what we know about the shown place's weather
 let shown: Weather = FAIR, haveWeather = false; // what the scene and place line show; fair weather until (and unless) real weather arrives
 const size = { w: 0, h: 0, horizon: 0.58, scale: 4 };
 const params = new URLSearchParams(location.search);
@@ -53,19 +55,21 @@ const kv = { getItem: (k: string): string | null => store.get(k), setItem: (k: s
 let prefs = loadPrefs(kv, navigator.language, browserTz()), leaving = false; // leaving: set while the page unloads, so a request cut off by a reload is not counted as a failure
 addEventListener('pagehide', () => { leaving = true; }); addEventListener('pageshow', () => { leaving = false; });
 const weatherService = createWeatherService({ fetch: (...a) => fetch(...a), kv, now: () => Date.now(), visible: () => document.visibilityState === 'visible', leaving: () => leaving, enabled: () => prefs.enabled });
-setInterval(() => { // once a second, while the tab is visible and the clock is running: let snow build up (or melt)
-  if (document.hidden || frozenT !== null || !prefs.enabled || !haveWeather) return;
-  const next = stepSnow(snowLevel, 1, shown);
-  if (next !== snowLevel) { const rowsChanged = Math.floor(next) !== Math.floor(snowLevel); snowLevel = next; if (reduceMotion.matches && rowsChanged) drawNow(); } // moving frames redraw anyway
-}, 1000);
 function renderPlace(): void {
   const wx = prefs.enabled && haveWeather ? ` · ${summary(shown, prefs.unit)}` : '';
   $('place').textContent = loc.label + (located ? '' : ' · default') + wx;
 }
+/** The weather and snow for the shown moment. Outside what the forecast covers: fair weather, and no weather text. */
+function applyWeather(): void {
+  const t = shownTime(), hours = forecast?.hours ?? [];
+  const w = weatherAt(hours, t) ?? (forecast && !hours.length && scrub.moment() === null ? forecast.current : null);
+  shown = w ?? FAIR; haveWeather = w !== null; snowLevel = snowLevelAt(hours, t);
+}
+function weatherChanged(): void { applyWeather(); renderPlace(); drawNow(); }
 function requestWeather(): void {
-  shown = FAIR; haveWeather = false; snowLevel = 0; renderPlace(); drawNow();
+  forecast = null; weatherChanged();
   if (!prefs.enabled) { weatherService.cancel(); return; }
-  weatherService.request(loc.lat, loc.lon, f => { if (!prefs.enabled) return; shown = f.current; haveWeather = true; renderPlace(); drawNow(); });
+  weatherService.request(loc.lat, loc.lon, f => { if (!prefs.enabled) return; forecast = f; weatherChanged(); });
 }
 function now(): Date { const d = fixedNow ? new Date(fixedNow) : new Date(); return Number.isNaN(d.getTime()) ? new Date() : d; }
 
@@ -134,16 +138,53 @@ function renderTip(info: MoonInfo): void {
   tip.replaceChildren(title, blurb, rows);
 }
 
+const shownTime = (): number => scrub.moment() ?? now().getTime();
+const range = (): { min: number; max: number } => scrubRange(now().getTime(), loc.tz);
 function render(): void {
-  const date = now(), s = snap = buildSnapshot(date, loc.lat, loc.lon, loc.tz), clock = formatClock(date, loc.tz), info = moonInfo(date, loc.tz);
-  renderPlace();
+  scrub.clamp(range()); // midnight may have passed
+  const date = new Date(shownTime()), s = snap = buildSnapshot(date, loc.lat, loc.lon, loc.tz), clock = formatClock(date, loc.tz), info = moonInfo(date, loc.tz);
+  applyWeather(); renderPlace();
+  const moment = scrub.moment();
+  phaseWrap.toggleAttribute('data-scrubbed', moment !== null);
+  if (moment !== null) $('scrub-day').textContent = dayWord(moment, now().getTime(), loc.tz);
   $('clock').textContent = clock.time; $('date').textContent = `${clock.date} · ${utcOffset(date, loc.tz)}`;
   setTime('t-sunrise', s.times.sunrise); setTime('t-sunset', s.times.sunset);
   setTime('t-moonrise', s.times.moonrise); setTime('t-moonset', s.times.moonset);
   $('phase-text').textContent = `${info.name} · ${info.litPercent}% lit`;
   renderTip(info); paint(s);
 }
-function setLocation(next: Place): void { loc = next; located = true; store.set('daylight.loc', JSON.stringify(next)); render(); requestWeather(); }
+function setLocation(next: Place): void { drag = null; scrub.reset(); loc = next; located = true; store.set('daylight.loc', JSON.stringify(next)); render(); requestWeather(); }
+
+// ---- moving through time ------------------------------------------------------------------------------
+let renderQueued = false;
+const scrub = createScrub({ onChange: () => { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; render(); }); } }); // at most one redraw a frame
+let drag: { id: number; x: number; y: number; from: number; active: boolean } | null = null;
+canvas.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0 || isOpen() || e.clientY >= size.horizon * pageSize().h) return; // the sky only; a tap that closes the panel does nothing else
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, from: shownTime(), active: false };
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.active) {
+    if (!isScrubDrag(dx, dy)) { if (Math.abs(dy) >= 8) drag = null; return; } // a vertical swipe stays one
+    drag.active = true; canvas.setPointerCapture(e.pointerId); tooltip.closeAll();
+  }
+  scrub.set(dragTime(drag.from, dx, window.innerWidth, range()));
+});
+for (const type of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(type, () => { drag = null; });
+function backToNow(): void {
+  const hadFocus = document.activeElement === $('scrub-now');
+  scrub.reset(); if (hadFocus) phaseBtn.focus({ preventScroll: true });
+}
+$('scrub-now').addEventListener('click', backToNow);
+document.addEventListener('keydown', e => { // registered before the panel's Escape handler, so Escape there only closes the panel
+  if (isOpen() || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
+  if (e.key === 'Escape') { backToNow(); return; }
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  e.preventDefault(); tooltip.closeAll();
+  scrub.set(stepTime(shownTime(), e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey, range()));
+});
 
 // ---- settings panel ----------------------------------------------------------------------------------
 const isOpen = (): boolean => panel.hasAttribute('data-open');
@@ -284,7 +325,7 @@ function fitList(): void {
   list.style.setProperty('--list-max', `${listMaxHeight(vv ? { height: vv.height, offsetTop: vv.offsetTop } : { height: window.innerHeight, offsetTop: 0 }, list.getBoundingClientRect().top)}px`);
 }
 window.visualViewport?.addEventListener('resize', fitList); window.visualViewport?.addEventListener('scroll', fitList);
-(function tick(): void { setTimeout(() => { render(); tick(); }, 60_000 - (Date.now() % 60_000) + 25); })(); // on the minute, so the clock is never stale
+(function tick(): void { setTimeout(() => { render(); weatherService.refreshIfStale(); tick(); }, 60_000 - (Date.now() % 60_000) + 25); })(); // on the minute, so the clock is never stale
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopLoop(); else render(); }); // render() redraws and restarts the loop
 fit(); render();
 if (located) requestWeather();
