@@ -56,6 +56,8 @@ export const starTouchesCorner = (x: number, y: number, canvasW: number, corner:
  */
 export const REFRACTION = 0.567 * RAD;
 export const ANGULAR_RADIUS = 0.266 * RAD;
+/** The apparent altitude at which a disc is clear of the horizon: low enough that it is not half-sunk long before sunset. */
+const CLEAR = 3 * RAD;
 
 export interface BodyPos { x: number; y: number; visible: boolean }
 /**
@@ -63,9 +65,9 @@ export interface BodyPos { x: number; y: number; visible: boolean }
  * the mapping is linear across the span; the rear half is squeezed toward the ends so nothing jumps across.
  *
  * Vertically, the discs are drawn far larger than their real angular size, so a plain altitude-to-pixels scale would show a body
- * that is many degrees below the horizon (or half-sunk long before sunset). Instead the horizon crossing is drawn to scale with
- * the DISC: while the apparent centre is within one angular radius of the horizon the disc slides through it (fully above once
- * it is a radius up, fully gone a radius down), and above that the remaining altitude fills the sky up to the zenith.
+ * that is many degrees below the horizon (or half-sunk long before sunset). Instead the disc slides through the horizon over the
+ * last few degrees: clear of it at CLEAR, gone one angular radius below (the moment of rise or set), slow enough to watch. A true
+ * to scale crossing takes about three minutes, which looks like popping in and out. Above that, altitude fills the sky.
  */
 export function bodyScreenPos(altitude: number, azimuth: number, w: number, h: number, facing: number = Math.PI, horizon = 0.58, radius = 8): BodyPos {
   const L = layout(w, h, horizon);
@@ -73,9 +75,9 @@ export function bodyScreenPos(altitude: number, azimuth: number, w: number, h: n
   const q = Math.PI / 2, side = dx < 0 ? -1 : 1, a = Math.abs(dx);
   const off = a <= q ? a / q * L.halfWidth * 0.85 : L.halfWidth * 0.85 + (a - q) / q * L.halfWidth * 0.1;
   const apparent = Math.max(-q, Math.min(q, altitude + REFRACTION)), span = Math.max(0, L.horizonY - 2 * radius - 4);
-  const up = Math.abs(apparent) <= ANGULAR_RADIUS
-    ? apparent / ANGULAR_RADIUS * radius
-    : Math.sign(apparent) * (radius + (Math.abs(apparent) - ANGULAR_RADIUS) * (span / (q - ANGULAR_RADIUS)));
+  const up = apparent <= CLEAR
+    ? radius * (2 * (apparent + ANGULAR_RADIUS) / (CLEAR + ANGULAR_RADIUS) - 1)
+    : radius + (apparent - CLEAR) * (span / (q - CLEAR));
   return { x: Math.round(L.cx + side * off), y: Math.round(L.horizonY - up), visible: up > -radius }; // shown until the whole disc has set
 }
 

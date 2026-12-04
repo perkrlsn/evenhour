@@ -22,18 +22,21 @@ describe('layout', () => {
 
 describe('bodyScreenPos', () => {
   // The discs are huge next to their real size (about 0.5 degrees), so the horizon crossing is drawn to scale with the DISC, not the sky:
-  // the disc is fully above the horizon once its apparent centre is one radius up, and fully hidden exactly at the sunset the page prints.
+  // the disc slides through the horizon over the last few degrees, and is fully hidden exactly at the sunset the page prints.
   const L400 = layout(400, 200), hy = L400.horizonY, R = 8;
   const at = (altDeg: number, r = R) => bodyScreenPos(altDeg * D, Math.PI, 400, 200, Math.PI, 0.58, r);
 
-  test('the disc centre is on the horizon line when the apparent centre is (refraction lifts the sun about 0.57 degrees)', () => {
-    expect(bodyScreenPos(-REFRACTION, Math.PI, 160, 90)).toMatchObject({ y: layout(160, 90).horizonY, x: 80 });
+  test('it sinks and rises gradually, over minutes of dragging, never popping in or out', () => {
+    for (const r of [8, 14, 28]) {
+      for (let alt = -0.833; alt < 3; alt += 0.25) expect(at(alt, r).y - at(alt + 0.25, r).y, `alt ${alt} r ${r}`).toBeLessThanOrEqual(Math.ceil(r / 4));
+      expect(at(1, r).y + r, `half way, r ${r}`).toBeGreaterThan(hy); // still partly under the horizon a degree up
+    }
   });
   test('at the printed sunset or sunrise moment (altitude -0.833 degrees) the disc is just gone, and a hair earlier it is a sliver', () => {
     expect(at(-0.84).visible).toBe(false); expect(at(-0.7).visible).toBe(true); expect(at(-0.833).y - R).toBeGreaterThanOrEqual(hy - 1); // tangent from below at the printed moment
   });
   test('a body a few degrees up is fully above the horizon: no half-sunk sun 90 minutes before sunset', () => {
-    for (const alt of [1, 3, 6, 20]) { const p = at(alt); expect(p.y + R, `alt ${alt}`).toBeLessThanOrEqual(hy); expect(p.visible).toBe(true); }
+    for (const alt of [3, 6, 20]) { const p = at(alt); expect(p.y + R, `alt ${alt}`).toBeLessThanOrEqual(hy); expect(p.visible).toBe(true); }
   });
   test('a body well below the horizon is not drawn, in every disc size (the moon 9.5 degrees down at Kiruna)', () => {
     for (const alt of [-2, -9.5, -30]) for (const r of [4, 8, 20]) expect(at(alt, r).visible, `alt ${alt} r ${r}`).toBe(false);
@@ -148,7 +151,7 @@ describe('horizonFraction and layout', () => {
   });
   test('layout and bodyScreenPos honour a custom horizon fraction', () => {
     expect(layout(160, 100, 0.4).horizonY).toBe(40);
-    expect(bodyScreenPos(-REFRACTION, Math.PI, 160, 100, Math.PI, 0.4).y).toBe(40);
+    expect(bodyScreenPos(-0.833 * D, Math.PI, 160, 100, Math.PI, 0.4).y).toBe(40 + 8); // just set: tangent from below
   });
 });
 
