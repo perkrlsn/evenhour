@@ -2,6 +2,7 @@ import { createChoiceGate } from './ui/choice.ts';
 import { fullHeight, listMaxHeight, pageBackground, shouldRefit } from './ui/viewport.ts';
 import { createSearchController } from './ui/search-controller.ts';
 import { createTooltip } from './ui/tooltip-state.ts';
+import { createHint } from './ui/hint.ts';
 import { createCitySearch } from './cities/search.ts';
 import type { CityResult, FetchShard } from './cities/search.ts';
 import { gridFile, gridKey } from './cities/shards.ts';
@@ -158,6 +159,8 @@ function setLocation(next: Place): void { drag = null; scrub.reset(); loc = next
 // ---- moving through time ------------------------------------------------------------------------------
 let renderQueued = false;
 const scrub = createScrub({ onChange: () => { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; render(); }); } }); // at most one redraw a frame
+const hint = createHint({ kv, visible: () => !document.hidden && !isOpen(), onChange: shown => phaseWrap.toggleAttribute('data-hint', shown) });
+if (!matchMedia('(pointer: coarse)').matches && matchMedia('(pointer: fine)').matches) $('scrub-hint').textContent = 'Use ← → to move through time';
 let drag: { id: number; x: number; y: number; from: number; active: boolean } | null = null;
 canvas.addEventListener('pointerdown', e => {
   if (!e.isPrimary || e.button !== 0 || isOpen() || e.clientY >= size.horizon * pageSize().h) return; // the sky only; a tap that closes the panel does nothing else
@@ -168,7 +171,7 @@ canvas.addEventListener('pointermove', e => {
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (!drag.active) {
     if (!isScrubDrag(dx, dy)) { if (Math.abs(dy) >= 8) drag = null; return; } // a vertical swipe stays one
-    drag.active = true; canvas.setPointerCapture(e.pointerId); tooltip.closeAll();
+    drag.active = true; canvas.setPointerCapture(e.pointerId); tooltip.closeAll(); hint.dismiss();
   }
   scrub.set(dragTime(drag.from, dx, window.innerWidth, range()));
 });
@@ -182,7 +185,7 @@ document.addEventListener('keydown', e => { // registered before the panel's Esc
   if (isOpen() || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
   if (e.key === 'Escape') { backToNow(); return; }
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-  e.preventDefault(); tooltip.closeAll();
+  e.preventDefault(); tooltip.closeAll(); hint.dismiss();
   scrub.set(stepTime(shownTime(), e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey, range()));
 });
 
@@ -327,7 +330,7 @@ function fitList(): void {
 window.visualViewport?.addEventListener('resize', fitList); window.visualViewport?.addEventListener('scroll', fitList);
 (function tick(): void { setTimeout(() => { render(); weatherService.refreshIfStale(); tick(); }, 60_000 - (Date.now() % 60_000) + 25); })(); // on the minute, so the clock is never stale
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopLoop(); else render(); }); // render() redraws and restarts the loop
-fit(); render();
+fit(); render(); hint.start();
 if (located) requestWeather();
 window.addEventListener('load', () => { void registerServiceWorker({ prod: import.meta.env.PROD, nav: navigator }); }, { once: true });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) weatherService.refreshIfStale(); });

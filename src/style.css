@@ -64,11 +64,15 @@ button { font-family: inherit; }
 /* ---- moon phase line + tooltip ---- */
 .phase-wrap { position: relative; margin-top: calc(var(--t-time) * .8); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; }
 .phase-wrap > :not(.tip) { grid-area: 1 / 1; } /* one box, several contents: switching never moves anything */
+.scrub-hint { margin: 0; height: 2.2em; line-height: 2.2em; font-size: var(--t-prose); color: var(--dim); white-space: nowrap; visibility: hidden; }
+.phase-wrap[data-hint] .phase { visibility: hidden; }
+.phase-wrap[data-hint] .scrub-hint { visibility: visible; }
 .scrub-bar { display: flex; align-items: center; justify-content: center; gap: .6em; height: 2.2em; font-size: var(--t-prose); color: var(--dim); white-space: nowrap; visibility: hidden; }
 .scrub-bar button { height: 100%; padding: 0 .4em; background: none; border: 0; color: var(--fg); font: inherit; text-decoration: underline; cursor: pointer; }
 .scrub-bar button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .phase-wrap[data-scrubbed] .phase { visibility: hidden; }
 .phase-wrap[data-scrubbed] .scrub-bar { visibility: visible; }
+.phase-wrap[data-scrubbed] .scrub-hint { visibility: hidden; }
 .phase { display: grid; grid-template-columns: var(--icon) minmax(0, 1fr) 1.4em; align-items: center; column-gap: .6em; text-align: center; width: min(100%, 19em); height: 2.2em; padding: 0 .4em; background: none; border: 0; color: var(--dim); font: 400 var(--t-prose)/1 var(--font-text); cursor: pointer; max-width: 100%; }
 .phase:hover, .phase:focus-visible, .phase[aria-expanded="true"] { color: var(--fg); }
 .phase:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
