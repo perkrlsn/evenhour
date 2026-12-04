@@ -39,6 +39,10 @@ describe('almanac', () => {
     expect(at('2026-08-12', STOCKHOLM)?.line).toBe('Perseids tonight');
     expect(at('2026-08-12', SYDNEY)?.line).not.toBe('Perseids tonight');
   });
+  test('solstices and equinoxes fall on their real dates', () => {
+    const got = lines('2026-01-01', '2028-12-31', STOCKHOLM).filter(([, l]) => /^(Shortest|Longest|Day and)/.test(l)).map(([d]) => d);
+    expect(got).toEqual(['2026-03-20', '2026-06-21', '2026-09-23', '2026-12-21', '2027-03-20', '2027-06-21', '2027-09-23', '2027-12-22', '2028-03-20', '2028-06-20', '2028-09-22', '2028-12-21']);
+  }, 60_000);
   test('midnight sun and polar night begin and end once', () => {
     const summer = lines('2026-05-01', '2026-07-31', KIRUNA), winter = lines('2026-11-25', '2027-01-20', KIRUNA);
     for (const [all, name] of [[summer, 'Midnight sun'], [winter, 'Polar night']] as const) for (const edge of ['begins', 'ends']) expect(days(all, `${name} ${edge}`), `${name} ${edge}`).toHaveLength(1);

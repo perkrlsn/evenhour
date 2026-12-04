@@ -1,5 +1,5 @@
 // What is special about a day in a place, if anything. Computed on the device; one event a day, the rarest first.
-import { moonDistance, moonPhase, sunDeclination, sunTimes } from './astro.ts';
+import { moonDistance, moonPhase, sunTimes } from './astro.ts';
 import { formatClock } from './clock.ts';
 import { nextPhase } from './moon.ts';
 import { civilDay } from './snapshot.ts';
@@ -16,6 +16,18 @@ const SHOWERS = [
   { name: 'Eta Aquariids', month: 5, day: 5, from: -90, to: 0 },
 ] as const;
 
+// The March and September equinoxes and the June and December solstices (Meeus, Astronomical Algorithms, ch. 27: good to
+// about 20 minutes for 2000-3000, without the small periodic terms).
+const SEASONS = [
+  [2451623.80984, 365242.37404, 0.05169, -0.00411, -0.00057], [2451716.56767, 365241.62603, 0.00325, 0.00888, -0.0003],
+  [2451810.21715, 365242.01767, -0.11575, 0.00337, 0.00078], [2451900.05952, 365242.74049, -0.06223, -0.00823, 0.00032],
+] as const;
+type Season = 0 | 1 | 2 | 3; // March, June, September, December
+function seasonStart(year: number, season: Season): number {
+  const y = (year - 2000) / 1000;
+  return (SEASONS[season].reduce((sum, term, power) => sum + term * y ** power, 0) - 2440587.5) * DAY; // Julian day to epoch ms
+}
+
 export function almanac(date: Date, lat: number, lon: number, tz: string): AlmanacEvent | null {
   const today = civilDay(date, tz), before = civilDay(new Date(today.start - 12 * HOUR), tz), after = civilDay(new Date(today.end + 12 * HOUR), tz);
   const noon = (d: { start: number }): Date => new Date(d.start + 12 * HOUR);
@@ -31,22 +43,22 @@ export function almanac(date: Date, lat: number, lon: number, tz: string): Alman
     if (tomorrow.state !== now.state) return { line: `${name} ends`, text: `Today is the last day ${text}.` };
   }
 
-  // solstices: the sun is furthest north or south
-  const [a, b, c] = [before, today, after].map(d => sunDeclination(noon(d))) as [number, number, number];
-  const northmost = b > a && b >= c, southmost = b < a && b <= c;
-  if (northmost || southmost) {
-    return northmost !== south
+  // does an equinox or solstice fall on this day?
+  const year = new Date(today.start + 12 * HOUR).getUTCFullYear();
+  const season = ([0, 1, 2, 3] as const).find(s => { const t = seasonStart(year, s); return t >= today.start && t < today.end; });
+  if (season === 1 || season === 3) {
+    return (season === 1) !== south
       ? { line: 'Longest day this year', text: 'The sun climbs its highest. From tomorrow the days slowly get shorter.' }
       : { line: 'Shortest day this year', text: 'The sun stays its lowest. From tomorrow the light slowly returns.' };
   }
 
   // the full moon of tonight: from this noon to the next
   const nightStart = noon(today), full = nextPhase(nightStart, 'full'), isFull = full.getTime() < noon(after).getTime();
-  const equinoxMoon = Date.UTC(full.getUTCFullYear(), south ? 2 : 8, south ? 20 : 23);
+  const equinoxMoon = seasonStart(full.getUTCFullYear(), south ? 0 : 2); // the autumn equinox
   if (isFull && Math.abs(full.getTime() - equinoxMoon) < HALF_MONTH)
     return { line: 'Harvest moon tonight', text: 'The full moon nearest the autumn equinox. It rises soon after sunset several evenings in a row.' };
 
-  if ((sunDeclination(new Date(today.start)) < 0) !== (sunDeclination(new Date(today.end)) < 0))
+  if (season !== undefined)
     return { line: 'Day and night equal', text: 'The equinox: the sun rises almost due east and sets almost due west.' };
 
   const [, month, day] = new Intl.DateTimeFormat('sv-SE', { timeZone: tz }).format(noon(today)).split('-').map(Number) as [number, number, number];

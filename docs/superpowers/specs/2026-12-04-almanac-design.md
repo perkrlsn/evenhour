@@ -47,7 +47,7 @@ Eclipses, aurora, planets, new moon, notifications.
 
 ## Known limits
 
-The astronomy is approximate: a solstice, equinox or close moon can be judged a day, or a few thousand km, off.
+The moon is approximate: a close full moon can be judged a few thousand km off. Solstices and equinoxes use Meeus's formula.
 
 ## Left to the builder
 

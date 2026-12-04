@@ -46,8 +46,6 @@ function horizontal(d: number, lat: number, lon: number, c: Coords): SkyPosition
   return { altitude, azimuth, dist: c.dist };
 }
 
-/** How far north (+) or south (-) of the equator the sun stands, in radians: the seasons. */
-export const sunDeclination = (date: Date): number => sunCoords(toDays(date)).dec;
 /** Distance to the moon in km. */
 export const moonDistance = (date: Date): number => moonCoords(toDays(date)).dist;
 

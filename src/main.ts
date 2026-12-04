@@ -17,7 +17,7 @@ import { mix } from './color.ts';
 import { drawMoonIcon, drawScene, horizonFraction, makeBase, palette, pixelScale, textFraction } from './scene.ts';
 import { readySea } from './palette.ts';
 import type { Corner } from './scene.ts';
-import { buildSnapshot } from './snapshot.ts';
+import { buildSnapshot, civilDay } from './snapshot.ts';
 import type { Snapshot } from './snapshot.ts';
 import { themeFor } from './theme.ts';
 import { registerServiceWorker } from './pwa/register.ts';
@@ -25,6 +25,8 @@ import { createInstallPrompt, showIosHint } from './pwa/install.ts';
 import { FAIR, summary } from './weather/conditions.ts';
 import type { Forecast, Weather } from './weather/conditions.ts';
 import { snowLevelAt, weatherAt } from './weather/timeline.ts';
+import { almanac } from './almanac.ts';
+import type { AlmanacEvent } from './almanac.ts';
 import { createScrub, dayWord, dragTime, isScrubDrag, scrubRange, stepTime } from './scrub.ts';
 import { loadPrefs, savePrefs } from './weather/prefs.ts';
 import { createWeatherService } from './weather/service.ts';
@@ -127,8 +129,15 @@ const row = (dl: HTMLElement, term: string, value: string): void => {
   const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = term; dd.textContent = value; dl.append(dt, dd);
 };
 const inDays = (n: number): string => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
+let eventKey = '', event: AlmanacEvent | null = null;
+/** Today's special event, worked out once per day and place: a drag redraws every frame. */
+function eventFor(date: Date): AlmanacEvent | null {
+  const key = `${civilDay(date, loc.tz).start}|${loc.lat}|${loc.lon}|${loc.tz}`;
+  if (key !== eventKey) { eventKey = key; event = almanac(date, loc.lat, loc.lon, loc.tz); }
+  return event;
+}
 /** The tooltip explaining the phase line; built with textContent only. */
-function renderTip(info: MoonInfo): void {
+function renderTip(info: MoonInfo, special: AlmanacEvent | null): void {
   const title = document.createElement('p'), blurb = document.createElement('p'), rows = document.createElement('dl');
   title.className = 'tip-title'; title.textContent = `${info.name} · ${info.waxing ? 'waxing' : 'waning'}`;
   blurb.className = 'tip-blurb'; blurb.textContent = info.blurb; rows.className = 'tip-rows';
@@ -136,7 +145,13 @@ function renderTip(info: MoonInfo): void {
   row(rows, 'Age', `${info.ageDays} days since new moon`);
   row(rows, 'Next full moon', `${info.next.full.date} · ${inDays(info.next.full.inDays)}`);
   row(rows, 'Next new moon', `${info.next.new.date} · ${inDays(info.next.new.inDays)}`);
-  tip.replaceChildren(title, blurb, rows);
+  const about: HTMLElement[] = [];
+  if (special) {
+    const head = document.createElement('p'), text = document.createElement('p');
+    head.className = 'tip-title'; head.textContent = special.line; text.className = 'tip-blurb'; text.textContent = special.text;
+    about.push(head, text);
+  }
+  tip.replaceChildren(...about, title, blurb, rows);
 }
 
 const shownTime = (): number => scrub.moment() ?? now().getTime();
@@ -154,8 +169,10 @@ function render(): void {
   $('clock').textContent = clock.time; $('date').textContent = `${clock.date} · ${utcOffset(date, loc.tz)}`;
   setTime('t-sunrise', s.times.sunrise); setTime('t-sunset', s.times.sunset);
   setTime('t-moonrise', s.times.moonrise); setTime('t-moonset', s.times.moonset);
-  $('phase-text').textContent = `${info.name} · ${info.litPercent}% lit`;
-  renderTip(info); paint(s);
+  const special = eventFor(date);
+  $('phase-text').textContent = special?.line ?? `${info.name} · ${info.litPercent}% lit`;
+  phaseWrap.toggleAttribute('data-event', special !== null);
+  renderTip(info, special); paint(s);
 }
 function setLocation(next: Place): void { drag = null; scrub.reset(); loc = next; located = true; store.set('daylight.loc', JSON.stringify(next)); render(); requestWeather(); }
 
