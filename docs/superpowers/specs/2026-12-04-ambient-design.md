@@ -19,9 +19,9 @@ Evenhour left running at home, as part of the room: an old iPad on a shelf, a sp
 ## What is on screen
 
 - More sky: the horizon sits lower.
-- A large clock, the place and weather, and one line: the next sunrise or sunset (`Sunrise 08:34`).
+- A large clock, the date, the place and weather, and one line: the next sunrise or sunset (`Sunrise 08:34`).
 - On a special day the almanac line takes that line's place.
-- No date, grid of times, moon line or first-visit hint.
+- No grid of times, moon line or first-visit hint.
 - Dragging the sky still works. While scrubbed, the third line reads `Tomorrow · Back to now`.
 
 ## Left on for weeks
