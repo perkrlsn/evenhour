@@ -43,7 +43,7 @@ html { background: #1b2250; } /* a dark sky before any script runs: no white fla
 html, body { margin: 0; height: 100%; overflow: hidden; color: var(--fg); font-family: var(--font-text); }
 button { font-family: inherit; }
 
-#sky { position: fixed; top: 0; left: 0; width: 100%; height: var(--vh); image-rendering: pixelated; touch-action: none; } /* a drag on the sky moves through time */
+#sky { position: fixed; top: 0; left: 0; width: 100%; height: var(--vh); image-rendering: pixelated; touch-action: pan-y pinch-zoom; } /* a sideways drag on the sky moves through time; zooming stays the browser's */
 
 /* ---- readout: under the horizon ---- */
 .readout { position: fixed; left: 0; right: 0; top: calc(var(--hf) * var(--vh) + var(--gap)); display: flex; flex-direction: column; align-items: center; padding: 0 max(16px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left)); color: var(--fg); }

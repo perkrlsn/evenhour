@@ -146,7 +146,10 @@ function render(): void {
   const date = new Date(shownTime()), s = snap = buildSnapshot(date, loc.lat, loc.lon, loc.tz), clock = formatClock(date, loc.tz), info = moonInfo(date, loc.tz);
   applyWeather(); renderPlace();
   const moment = scrub.moment();
+  const focused = document.activeElement; // read before the switch hides one of the two buttons
   phaseWrap.toggleAttribute('data-scrubbed', moment !== null);
+  if (moment !== null && focused === phaseBtn) $('scrub-now').focus({ preventScroll: true }); // keyboard focus follows to the button that took its place
+  else if (moment === null && focused === $('scrub-now')) phaseBtn.focus({ preventScroll: true });
   if (moment !== null) $('scrub-day').textContent = dayWord(moment, now().getTime(), loc.tz);
   $('clock').textContent = clock.time; $('date').textContent = `${clock.date} · ${utcOffset(date, loc.tz)}`;
   setTime('t-sunrise', s.times.sunrise); setTime('t-sunset', s.times.sunset);
@@ -176,10 +179,7 @@ canvas.addEventListener('pointermove', e => {
   scrub.set(dragTime(drag.from, dx, window.innerWidth, range()));
 });
 for (const type of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(type, () => { drag = null; });
-function backToNow(): void {
-  const hadFocus = document.activeElement === $('scrub-now');
-  scrub.reset(); if (hadFocus) phaseBtn.focus({ preventScroll: true });
-}
+function backToNow(): void { if (scrub.moment() !== null) { scrub.reset(); render(); } }
 $('scrub-now').addEventListener('click', backToNow);
 document.addEventListener('keydown', e => { // registered before the panel's Escape handler, so Escape there only closes the panel
   if (isOpen() || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;

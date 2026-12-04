@@ -39,6 +39,6 @@ test('readout text on a phone is large enough to read', () => {
 });
 
 test('a drag on the sky is ours, and the phase line\'s alternatives share one box so nothing moves', () => {
-  expect(rule(css, '#sky')).toMatch(/touch-action:\s*none/);
+  expect(rule(css, '#sky')).toMatch(/touch-action:\s*pan-y pinch-zoom/); // sideways is ours; zooming stays the browser's
   expect(rule(css, '.phase-wrap > :not(.tip)')).toMatch(/grid-area:\s*1\s*\/\s*1/);
 });
