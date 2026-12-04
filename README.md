@@ -24,6 +24,7 @@
 - **Weather:** cloud, rain, snow and fog in the scene, plus a short line such as `Overcast, 4°C`. Snow settles in drifts along the horizon and melts slowly.
 - **Any place:** search any of ~70,000 cities (accents optional), type `lat, lon`, or use your location. Geolocated places are named `Near <city>`.
 - **°C or °F**.
+- **Time travel:** drag the sky, or use the arrow keys, to see today and tomorrow.
 
 Add `?at=2026-06-21T19:35:00Z` to the URL to look at another moment, and `&t=12` to freeze the animation at 12 seconds (handy for screenshots).
 
@@ -48,7 +49,7 @@ Everything is computed in your browser; nothing needs a server.
 
 ### Open-Meteo
 
-Weather can be switched off in the settings panel. Coordinates are rounded to 0.1° (about 11 km), answers are cached for 30 minutes, and each browser sends at most 30 requests an hour. `src/weather/config.ts` holds a kill switch and the base URL.
+Weather can be switched off in the settings panel. Coordinates are rounded to 0.1° (about 11 km), answers are cached for 60 minutes, and each browser sends at most 30 requests an hour. `src/weather/config.ts` holds a kill switch and the base URL.
 
 ## Develop
 
