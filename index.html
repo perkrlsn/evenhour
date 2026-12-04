@@ -18,6 +18,7 @@
 <body>
 <div id="vh-probe" aria-hidden="true"></div>
 <canvas id="sky" aria-hidden="true"></canvas>
+<div id="night" aria-hidden="true"></div>
 
 <button id="cog" class="cog" type="button" aria-label="Settings" aria-expanded="false" aria-controls="panel">
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -43,6 +44,7 @@
       <label class="opt"><input type="radio" name="unit" value="F"> °F</label>
     </span>
   </div>
+  <div class="opts"><label class="opt"><input id="ambient-on" type="checkbox"> Ambient mode</label></div>
   <p id="ios-hint" class="hint" hidden>Install: tap Share, then Add to Home Screen.</p>
   <button id="install" class="install" type="button" hidden>Install app</button>
   <p class="credit">Weather: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</p>
@@ -66,6 +68,7 @@
       <span class="info" aria-hidden="true">i</span>
     </button>
     <p id="scrub-hint" class="scrub-hint">Drag the sky to move through time</p>
+    <p id="ambient-line" class="ambient-line"></p>
     <div id="scrub-bar" class="scrub-bar"><span id="scrub-day">Today</span><span aria-hidden="true">·</span><button id="scrub-now" type="button">Back to now</button></div>
     <div id="moon-tip" class="tip" role="tooltip"></div>
   </div>

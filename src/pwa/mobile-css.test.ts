@@ -46,3 +46,11 @@ test('a drag on the sky is ours, and the phase line\'s alternatives share one bo
 test('on a screen turned sideways the tooltip scrolls instead of running off the top', () => {
   expect(css).toMatch(/@media \(max-height: 520px\) \{ \.tip \{[^}]*max-height:\s*66vh;[^}]*overflow-y:\s*auto/);
 });
+
+test('ambient mode hides the grid and moon line, keeps the date, and its night shade never takes a tap', () => {
+  expect(css).toMatch(/:root\[data-ambient\] \.times[^{]*\{[^}]*display:\s*none/);
+  expect(css).toMatch(/:root\[data-ambient\] \.phase,[^{]*\{[^}]*display:\s*none/);
+  expect(css).toMatch(/:root\[data-ambient\] \.date \{[^}]*display:\s*block/);
+  expect(rule(css, '#night')).toMatch(/pointer-events:\s*none/);
+  expect(css).toMatch(/:root\[data-ambient\] \.cog:focus-visible[^{]*\{[^}]*opacity:\s*1/);
+});

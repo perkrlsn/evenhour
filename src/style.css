@@ -149,4 +149,21 @@ button { font-family: inherit; }
   .install { min-height: 44px; }
 }
 
+/* ---- ambient mode: left on in a room. More sky (--hf is set by the script), a large clock, date, place and one line. ---- */
+#night { position: fixed; top: 0; left: 0; width: 100%; height: var(--vh); background: #000; opacity: 0; pointer-events: none; } /* darkens sky and water only: the text is above it */
+.ambient-line { display: none; margin: 0; height: 2.2em; line-height: 2.2em; font-size: var(--t-prose); text-align: center; color: var(--dim); white-space: nowrap; overflow: hidden; }
+:root[data-ambient] { --t-clock: var(--a-clock); --t-place: var(--a-line); --t-prose: var(--a-line); --gap: var(--a-gap); }
+:root[data-ambient] .readout > * { width: 100%; }
+:root[data-ambient] .clock { order: 1; }
+:root[data-ambient] .date { order: 2; display: block; }
+:root[data-ambient] .place { order: 3; }
+:root[data-ambient] .phase-wrap { order: 4; margin-top: 0; }
+:root[data-ambient] .times { display: none; }
+:root[data-ambient] .phase, :root[data-ambient] .tip, :root[data-ambient] .scrub-hint { display: none; }
+:root[data-ambient] .ambient-line { display: block; }
+:root[data-ambient] .phase-wrap[data-scrubbed] .ambient-line { visibility: hidden; }
+:root[data-ambient] .cog { opacity: 0; pointer-events: none; transition: opacity .3s; }
+:root[data-ambient][data-reveal] .cog, :root[data-ambient] .cog:focus-visible, :root[data-ambient] .cog[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
+@media (max-height: 520px) { .panel { max-height: calc(var(--vh) - 66px); overflow-y: auto; } } /* sideways phones: the panel scrolls */
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

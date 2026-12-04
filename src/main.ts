@@ -26,6 +26,8 @@ import { FAIR, summary } from './weather/conditions.ts';
 import type { Forecast, Weather } from './weather/conditions.ts';
 import { snowLevelAt, weatherAt } from './weather/timeline.ts';
 import { almanac } from './almanac.ts';
+import { NIGHT_MAX, ambientHorizon, ambientSizes, burnInOffset, nextSunLine, nightLevel, nightText } from './ambient/view.ts';
+import { createReveal, createWakeLock, isNewVersion, mayReload } from './ambient/stay.ts';
 import type { AlmanacEvent } from './almanac.ts';
 import { createScrub, dayWord, dragTime, isScrubDrag, scrubRange, stepTime } from './scrub.ts';
 import { loadPrefs, savePrefs } from './weather/prefs.ts';
@@ -55,6 +57,7 @@ const store = {
   set(key: string, value: string): void { try { localStorage.setItem(key, value); } catch { /* private mode: just don't remember */ } }
 };
 const kv = { getItem: (k: string): string | null => store.get(k), setItem: (k: string, v: string): void => store.set(k, v) };
+let ambient = store.get('daylight.ambient') === '1'; // left on in a room: see the ambient section below
 let prefs = loadPrefs(kv, navigator.language, browserTz()), leaving = false; // leaving: set while the page unloads, so a request cut off by a reload is not counted as a failure
 addEventListener('pagehide', () => { leaving = true; }); addEventListener('pageshow', () => { leaving = false; });
 const weatherService = createWeatherService({ fetch: (...a) => fetch(...a), kv, now: () => Date.now(), visible: () => document.visibilityState === 'visible', leaving: () => leaving, enabled: () => prefs.enabled });
@@ -84,7 +87,8 @@ const pageSize = (): { w: number; h: number } => ({ w: window.innerWidth, h: ful
 function fit(): void {
   const page = pageSize(); lastFit.w = page.w; lastFit.h = page.h;
   const P = size.scale = pixelScale(page.w, page.h); // CSS px per logical pixel
-  size.w = Math.ceil(page.w / P); size.h = Math.ceil(page.h / P); size.horizon = horizonFraction(window.innerHeight); // the horizon tiers follow the window height, like the CSS media queries
+  applyAmbientLayout(page.w, page.h);
+  size.w = Math.ceil(page.w / P); size.h = Math.ceil(page.h / P); size.horizon = ambient ? ambientHorizon(window.innerHeight) : horizonFraction(window.innerHeight); // the horizon tiers follow the window height, like the CSS media queries
   canvas.width = size.w; canvas.height = size.h; // resizing clears the canvas
   if (snap) paint(snap);
 }
@@ -104,6 +108,8 @@ reduceMotion.addEventListener('change', () => { drawNow(); startLoop(); });
 
 function paint(s: Snapshot): void {
   if (size.w < 1 || size.h < 1) return; // e.g. a hidden iframe: nothing to draw yet (the next resize repaints)
+  const drift = ambient ? burnInOffset(Date.now()) : null;
+  $('readout').style.transform = drift ? `translate(${drift.x}px, ${drift.y}px)` : '';
   // Where the readout starts on the sea: the text colours are chosen to be AAA over exactly that part of the scene.
   textFrac = textFraction($('readout').getBoundingClientRect().top, size.scale, size.h, size.horizon);
   const pal = palette(s, textFrac, cornerBox().h / Math.max(1, Math.round(size.h * size.horizon))), th = themeFor(pal), root = document.documentElement.style;
@@ -111,6 +117,9 @@ function paint(s: Snapshot): void {
     '--fg': pal.text.fg, '--dim': pal.text.dim, '--line': pal.text.line, '--cog': pal.text.icon,
     '--panel-bg': th.panelBg, '--panel-solid': th.panelSolid, '--panel-fg': th.panelFg, '--panel-dim': th.panelDim, '--panel-err': th.panelErr, '--panel-border': th.panelBorder, '--panel-field': th.panelField, '--panel-hover': th.panelHover, '--panel-input-border': th.panelInputBorder
   };
+  const night = ambient ? nightLevel(s.sun.altitude) : 0;
+  $('night').style.opacity = String(night * NIGHT_MAX);
+  if (night > 0) { const text = nightText(pal.tonal, textFrac, night); Object.assign(vars, { '--fg': text.fg, '--dim': text.dim, '--line': text.fg }); }
   for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
   root.background = pageBackground(readySea(pal.tonal, 1, textFrac)); // one solid colour, the sea at the bottom: iOS paints anything outside the page with it (a gradient would turn white or grey there)
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', pal.top);
@@ -172,6 +181,7 @@ function render(): void {
   const special = eventFor(date);
   $('phase-text').textContent = special?.line ?? `${info.name} · ${info.litPercent}% lit`;
   phaseWrap.toggleAttribute('data-event', special !== null);
+  if (ambient) $('ambient-line').textContent = special?.line ?? nextSunLine(date, loc.lat, loc.lon, loc.tz);
   renderTip(info, special); paint(s);
 }
 function setLocation(next: Place): void { drag = null; scrub.reset(); loc = next; located = true; store.set('daylight.loc', JSON.stringify(next)); render(); requestWeather(); }
@@ -179,7 +189,7 @@ function setLocation(next: Place): void { drag = null; scrub.reset(); loc = next
 // ---- moving through time ------------------------------------------------------------------------------
 let renderQueued = false;
 const scrub = createScrub({ onChange: () => { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; render(); }); } }); // at most one redraw a frame
-const hint = createHint({ kv, visible: () => !document.hidden && !isOpen(), onChange: shown => phaseWrap.toggleAttribute('data-hint', shown) });
+const hint = createHint({ kv, visible: () => !document.hidden && !isOpen() && !ambient, onChange: shown => phaseWrap.toggleAttribute('data-hint', shown) });
 if (!matchMedia('(pointer: coarse)').matches && matchMedia('(pointer: fine)').matches) $('scrub-hint').textContent = 'Use ← → to move through time';
 let drag: { id: number; x: number; y: number; from: number; active: boolean } | null = null;
 canvas.addEventListener('pointerdown', e => {
@@ -315,6 +325,43 @@ wxOn.checked = prefs.enabled; for (const r of unitRadios) r.checked = r.value ==
 wxOn.addEventListener('change', () => { prefs = { ...prefs, enabled: wxOn.checked }; savePrefs(kv, prefs); requestWeather(); });
 for (const r of unitRadios) r.addEventListener('change', () => { if (r.checked) { prefs = { ...prefs, unit: r.value === 'F' ? 'F' : 'C', unitChosen: true }; savePrefs(kv, prefs); renderPlace(); } });
 
+// ---- ambient mode: left on in a room -------------------------------------------------------------------
+const html = document.documentElement, ambientBox = $<HTMLInputElement>('ambient-on');
+const wake = createWakeLock({ request: 'wakeLock' in navigator ? () => navigator.wakeLock.request('screen') : undefined, visible: () => !document.hidden });
+const reveal = createReveal({ onChange: shown => html.toggleAttribute('data-reveal', shown) });
+const CHECK_MS = 6 * 3_600_000;
+let lastInput = Date.now(), lastCheck = Date.now(), newer = false;
+
+function applyAmbientLayout(width: number, height: number): void {
+  html.toggleAttribute('data-ambient', ambient);
+  if (!ambient) { for (const name of ['--hf', '--a-clock', '--a-line', '--a-gap']) html.style.removeProperty(name); return; }
+  const s = ambientSizes(width, height);
+  html.style.setProperty('--hf', String(ambientHorizon(window.innerHeight)));
+  html.style.setProperty('--a-clock', `${s.clock}px`); html.style.setProperty('--a-line', `${s.line}px`); html.style.setProperty('--a-gap', `${s.gap}px`);
+}
+function setAmbient(on: boolean): void {
+  ambient = on; store.set('daylight.ambient', on ? '1' : '0'); wake.set(on); tooltip.closeAll();
+  if (on) { reveal.poke(); void html.requestFullscreen?.().catch(() => undefined); } // a refusal leaves it windowed
+  else { reveal.clear(); if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined); }
+  fit(); render();
+}
+ambientBox.checked = ambient;
+ambientBox.addEventListener('change', () => setAmbient(ambientBox.checked));
+for (const type of ['pointerdown', 'keydown'] as const) document.addEventListener(type, () => { lastInput = Date.now(); if (ambient) { reveal.poke(); wake.refresh(); } }, true);
+
+/** A page that is never reloaded would run an old version for ever: look now and then, and reload when nobody is there. */
+async function checkForUpdate(): Promise<void> {
+  if (!import.meta.env.PROD || !ambient) return;
+  if (!newer && Date.now() - lastCheck >= CHECK_MS) {
+    lastCheck = Date.now();
+    try {
+      const res = await fetch(new URL('./index.html', document.baseURI), { cache: 'no-store' });
+      if (res.ok) newer = isNewVersion(await res.text(), res.url, Array.from(document.scripts, s => s.src));
+    } catch { /* offline: next time */ }
+  }
+  if (mayReload({ newer, idleMs: Date.now() - lastInput, online: navigator.onLine, busy: isOpen() || scrub.moment() !== null })) location.reload();
+}
+
 // ---- install hints ------------------------------------------------------------------------------------
 const installPrompt = createInstallPrompt(), installBtn = $<HTMLButtonElement>('install'), iosHint = $('ios-hint');
 iosHint.hidden = !showIosHint({ userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints, standalone: (navigator as Navigator & { standalone?: boolean }).standalone });
@@ -345,9 +392,9 @@ function fitList(): void {
   list.style.setProperty('--list-max', `${listMaxHeight(vv ? { height: vv.height, offsetTop: vv.offsetTop } : { height: window.innerHeight, offsetTop: 0 }, list.getBoundingClientRect().top)}px`);
 }
 window.visualViewport?.addEventListener('resize', fitList); window.visualViewport?.addEventListener('scroll', fitList);
-(function tick(): void { setTimeout(() => { render(); weatherService.refreshIfStale(); tick(); }, 60_000 - (Date.now() % 60_000) + 25); })(); // on the minute, so the clock is never stale
-document.addEventListener('visibilitychange', () => { if (document.hidden) stopLoop(); else render(); }); // render() redraws and restarts the loop
-fit(); render(); hint.start();
+(function tick(): void { setTimeout(() => { render(); weatherService.refreshIfStale(); void checkForUpdate(); tick(); }, 60_000 - (Date.now() % 60_000) + 25); })(); // on the minute, so the clock is never stale
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopLoop(); else { render(); wake.refresh(); } }); // render() redraws and restarts the loop
+wake.set(ambient); fit(); render(); hint.start();
 if (located) requestWeather();
 window.addEventListener('load', () => { void registerServiceWorker({ prod: import.meta.env.PROD, nav: navigator }); }, { once: true });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) weatherService.refreshIfStale(); });
