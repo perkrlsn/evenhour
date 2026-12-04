@@ -1,6 +1,4 @@
 // What it takes to be left on: the screen kept awake, the cog shown on touch, and new versions picked up quietly.
-import { assetUrlsFromHtml } from '../pwa/cache-rules.ts';
-
 interface Lock { release(): Promise<void>; addEventListener(type: 'release', fn: () => void): void }
 
 /** Holds a screen wake lock while switched on. The browser drops it when the page is hidden: call refresh() on return. */
@@ -28,10 +26,15 @@ export function createReveal(deps: { onChange(shown: boolean): void; ms?: number
 }
 
 const MAIN = /\/assets\/main-[^/]*\.js$/;
+// Its own few lines, not the worker's: a module shared with the service worker would be split out of sw.js and break it.
+const scriptUrls = (html: string, pageUrl: string): string[] => [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/gi)].flatMap(m => {
+  try { const u = new URL(m[1]!, pageUrl); return u.origin === new URL(pageUrl).origin ? [u.href] : []; } catch { return []; }
+});
 /** Does this HTML belong to another build than the running one? Anything that is not our page says no. */
 export function isNewVersion(html: string, pageUrl: string, running: string[]): boolean {
-  const theirs = assetUrlsFromHtml(html, pageUrl).filter(u => MAIN.test(u));
+  const theirs = scriptUrls(html, pageUrl).filter(u => MAIN.test(u));
   return theirs.length > 0 && running.some(u => MAIN.test(u)) && !theirs.some(u => running.includes(u));
 }
 
-export const mayReload = (s: { newer: boolean; idleMs: number; online: boolean; busy: boolean }): boolean => s.newer && s.idleMs >= 600_000 && s.online && !s.busy;
+export const mayReload = (s: { newer: boolean; idleMs: number; online: boolean; busy: boolean; windowFullscreen: boolean }): boolean =>
+  s.newer && s.idleMs >= 600_000 && s.online && !s.busy && !s.windowFullscreen; // windowFullscreen: a browser tab we put in full screen, which a reload would drop

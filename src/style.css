@@ -164,6 +164,7 @@ button { font-family: inherit; }
 :root[data-ambient] .phase-wrap[data-scrubbed] .ambient-line { visibility: hidden; }
 :root[data-ambient] .cog { opacity: 0; pointer-events: none; transition: opacity .3s; }
 :root[data-ambient][data-reveal] .cog, :root[data-ambient] .cog:focus-visible, :root[data-ambient] .cog[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
-@media (max-height: 520px) { .panel { max-height: calc(var(--vh) - 66px); overflow-y: auto; } } /* sideways phones: the panel scrolls */
+@media (max-height: 520px) { .panel { max-height: calc(var(--vh) - 66px); overflow-y: auto; } .panel:has(.list:not([hidden])) { overflow: visible; } } /* sideways phones: the panel scrolls, except while suggestions must overlay the page */
+:root[data-ambient]:not([data-sized]) .readout { visibility: hidden; } /* never the ordinary layout first: nothing may move */
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

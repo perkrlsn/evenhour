@@ -46,8 +46,9 @@ describe('new versions', () => {
     expect(isNewVersion(html('BBB'), page, ['https://x.test/src/main.ts'])).toBe(false); // the dev server
   });
   test('reload only when untouched, online and not in use', () => {
-    const ok = { newer: true, idleMs: 600_000, online: true, busy: false };
+    const ok = { newer: true, idleMs: 600_000, online: true, busy: false, windowFullscreen: false };
     expect(mayReload(ok)).toBe(true);
-    for (const o of [{ newer: false }, { idleMs: 599_999 }, { online: false }, { busy: true }]) expect(mayReload({ ...ok, ...o })).toBe(false);
+    for (const o of [{ newer: false }, { idleMs: 599_999 }, { online: false }, { busy: true }, { windowFullscreen: true }]) // a reload would drop full screen, and only a tap can get it back
+      expect(mayReload({ ...ok, ...o })).toBe(false);
   });
 });

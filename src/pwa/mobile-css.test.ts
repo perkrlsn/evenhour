@@ -54,3 +54,13 @@ test('ambient mode hides the grid and moon line, keeps the date, and its night s
   expect(rule(css, '#night')).toMatch(/pointer-events:\s*none/);
   expect(css).toMatch(/:root\[data-ambient\] \.cog:focus-visible[^{]*\{[^}]*opacity:\s*1/);
 });
+
+test('the sideways panel stops being a scroll box while suggestions show, so they still overlay the page', () => {
+  expect(css).toMatch(/\.panel:has\(\.list:not\(\[hidden\]\)\)\s*\{[^}]*overflow:\s*visible/);
+});
+
+test('in ambient mode nothing is shown in the ordinary layout first', () => {
+  const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8'), head = html.slice(0, html.indexOf('</head>'));
+  expect(head).toMatch(/<script>[^<]*daylight\.ambient[^<]*data-ambient[^<]*<\/script>/);
+  expect(css).toMatch(/:root\[data-ambient\]:not\(\[data-sized\]\) \.readout\s*\{[^}]*visibility:\s*hidden/);
+});

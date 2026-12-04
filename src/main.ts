@@ -333,7 +333,7 @@ const CHECK_MS = 6 * 3_600_000;
 let lastInput = Date.now(), lastCheck = Date.now(), newer = false;
 
 function applyAmbientLayout(width: number, height: number): void {
-  html.toggleAttribute('data-ambient', ambient);
+  html.toggleAttribute('data-ambient', ambient); html.setAttribute('data-sized', ''); // until now an ambient page keeps its readout hidden
   if (!ambient) { for (const name of ['--hf', '--a-clock', '--a-line', '--a-gap']) html.style.removeProperty(name); return; }
   const s = ambientSizes(width, height);
   html.style.setProperty('--hf', String(ambientHorizon(window.innerHeight)));
@@ -359,7 +359,7 @@ async function checkForUpdate(): Promise<void> {
       if (res.ok) newer = isNewVersion(await res.text(), res.url, Array.from(document.scripts, s => s.src));
     } catch { /* offline: next time */ }
   }
-  if (mayReload({ newer, idleMs: Date.now() - lastInput, online: navigator.onLine, busy: isOpen() || scrub.moment() !== null })) location.reload();
+  if (mayReload({ newer, idleMs: Date.now() - lastInput, online: navigator.onLine, busy: isOpen() || scrub.moment() !== null, windowFullscreen: document.fullscreenElement !== null })) location.reload();
 }
 
 // ---- install hints ------------------------------------------------------------------------------------
@@ -392,7 +392,7 @@ function fitList(): void {
   list.style.setProperty('--list-max', `${listMaxHeight(vv ? { height: vv.height, offsetTop: vv.offsetTop } : { height: window.innerHeight, offsetTop: 0 }, list.getBoundingClientRect().top)}px`);
 }
 window.visualViewport?.addEventListener('resize', fitList); window.visualViewport?.addEventListener('scroll', fitList);
-(function tick(): void { setTimeout(() => { render(); weatherService.refreshIfStale(); void checkForUpdate(); tick(); }, 60_000 - (Date.now() % 60_000) + 25); })(); // on the minute, so the clock is never stale
+(function tick(): void { setTimeout(() => { render(); weatherService.refreshIfStale(); wake.refresh(); void checkForUpdate(); tick(); }, 60_000 - (Date.now() % 60_000) + 25); })(); // on the minute, so the clock is never stale
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopLoop(); else { render(); wake.refresh(); } }); // render() redraws and restarts the loop
 wake.set(ambient); fit(); render(); hint.start();
 if (located) requestWeather();
