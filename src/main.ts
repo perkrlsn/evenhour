@@ -65,7 +65,7 @@ function renderPlace(): void {
 function requestWeather(): void {
   shown = FAIR; haveWeather = false; snowLevel = 0; renderPlace(); drawNow();
   if (!prefs.enabled) { weatherService.cancel(); return; }
-  weatherService.request(loc.lat, loc.lon, w => { if (!prefs.enabled) return; shown = w; haveWeather = true; renderPlace(); drawNow(); });
+  weatherService.request(loc.lat, loc.lon, f => { if (!prefs.enabled) return; shown = f.current; haveWeather = true; renderPlace(); drawNow(); });
 }
 function now(): Date { const d = fixedNow ? new Date(fixedNow) : new Date(); return Number.isNaN(d.getTime()) ? new Date() : d; }
 

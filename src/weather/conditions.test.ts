@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { FAIR, formatTemp, fromOpenMeteo, summary, usesFahrenheit } from './conditions.ts';
+import { FAIR, formatTemp, fromOpenMeteo, parseForecast, summary, usesFahrenheit } from './conditions.ts';
 
 const cur = (c: Record<string, unknown>) => ({ current: c });
 
@@ -58,5 +58,21 @@ describe('temperature', () => {
   test('an English (US) browser outside the US gets Celsius, as does everyone else', () => {
     for (const tz of ['Europe/Stockholm', 'Europe/London', 'Asia/Tokyo', 'America/Toronto', 'America/Mexico_City', 'America/Sao_Paulo', 'UTC', '']) expect(usesFahrenheit('en-US', tz)).toBe(false);
     for (const [locale, tz] of [['sv-SE', 'America/New_York'], ['en-GB', 'America/New_York'], ['en', 'America/Chicago'], ['', 'America/Chicago'], ['my-MM', 'Asia/Yangon']] as const) expect(usesFahrenheit(locale, tz)).toBe(false);
+  });
+});
+
+describe('parseForecast', () => {
+  const current = { weather_code: 3, cloud_cover: 90, temperature_2m: 3 };
+  const hourly = (o: Record<string, unknown[]>) => parseForecast({ current, hourly: o })!.hours;
+  test('hours carry their time in milliseconds', () => {
+    const h = hourly({ time: [3600, 7200], weather_code: [0, 73], cloud_cover: [10, 100], temperature_2m: [1, -2] });
+    expect(h.map(x => x.t)).toEqual([3_600_000, 7_200_000]); expect(h[1]!.w).toMatchObject({ label: 'Snow', precip: 'snow', tempC: -2, cover: 1 });
+  });
+  test('an hour that cannot be used is left out', () => {
+    const h = hourly({ time: [3600, 7200, 10800, null], weather_code: [null, 999, 0, 0], cloud_cover: [1, 1, null, 1], temperature_2m: [1, 1, null, 1] });
+    expect(h).toHaveLength(1); expect(h[0]!.w.tempC).toBeNull(); expect(h[0]!.w.cover).toBe(FAIR.cover);
+  });
+  test('no hourly block means no hours; an unusable answer is null', () => {
+    expect(parseForecast({ current })!.hours).toEqual([]); expect(parseForecast({})).toBeNull();
   });
 });

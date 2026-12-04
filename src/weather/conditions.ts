@@ -27,17 +27,38 @@ const KINDS: Record<number, Kind> = {
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-export function fromOpenMeteo(raw: unknown): Weather {
-  const cur = (raw as { current?: Record<string, unknown> } | null | undefined)?.current;
-  if (typeof cur !== 'object' || cur === null) return FAIR;
-  const code = num(cur.weather_code), kind = code === null ? undefined : KINDS[code];
-  if (!kind) return FAIR;
-  const cloud = num(cur.cloud_cover);
+/** One reading (the current one, or one hour). Null if it cannot be used. */
+function reading(code: unknown, cloudCover: unknown, temp: unknown): Weather | null {
+  const c = num(code), kind = c === null ? undefined : KINDS[c];
+  if (!kind) return null;
+  const cloud = num(cloudCover);
   return {
     cover: cloud === null ? FAIR.cover : Math.min(1, Math.max(0, cloud / 100)),
     precip: kind.precip ?? 'none', intensity: kind.intensity ?? 0, fog: kind.fog === true, label: kind.label,
-    tempC: num(cur.temperature_2m),
+    tempC: num(temp),
   };
+}
+
+export function fromOpenMeteo(raw: unknown): Weather {
+  const cur = (raw as { current?: Record<string, unknown> } | null | undefined)?.current;
+  if (typeof cur !== 'object' || cur === null) return FAIR;
+  return reading(cur.weather_code, cur.cloud_cover, cur.temperature_2m) ?? FAIR;
+}
+
+export interface Hour { t: number; w: Weather } // t: the start of the hour, epoch ms
+export interface Forecast { current: Weather; hours: Hour[] }
+
+/** The current weather and the hours around it (asked for with unix timestamps). Null when there is nothing usable. */
+export function parseForecast(raw: unknown): Forecast | null {
+  const current = fromOpenMeteo(raw);
+  if (current === FAIR) return null;
+  const h = (raw as { hourly?: Record<string, unknown> }).hourly, list = (k: string): unknown[] => (Array.isArray(h?.[k]) ? h[k] as unknown[] : []);
+  const codes = list('weather_code'), covers = list('cloud_cover'), temps = list('temperature_2m');
+  const hours = list('time').flatMap((time, i): Hour[] => {
+    const t = num(time), w = reading(codes[i], covers[i], temps[i]);
+    return t === null || !w ? [] : [{ t: t * 1000, w }];
+  });
+  return { current, hours };
 }
 
 export function formatTemp(tempC: number | null, unit: 'C' | 'F'): string {
