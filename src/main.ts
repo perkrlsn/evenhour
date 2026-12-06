@@ -43,7 +43,7 @@ const cog = $<HTMLButtonElement>('cog'), panel = $('panel'), input = $<HTMLInput
 const statusEl = $('status'), useLocation = $('use-location');
 const phaseWrap = document.querySelector<HTMLElement>('.phase-wrap')!, phaseBtn = $('phase-btn'), tip = $('moon-tip');
 const iconCtx = $<HTMLCanvasElement>('moon-icon').getContext('2d')!;
-const HINT = 'Add a city, or type lat, lon';
+const HINT = 'Or type lat, lon';
 
 const DEFAULT: Place = { lat: 51.51, lon: -0.13, tz: 'Europe/London', label: 'London, United Kingdom' };
 let places: Places = { list: [DEFAULT], current: 0 }, loc: NamedPlace = DEFAULT, located = false, snap: Snapshot | null = null; // the places you keep, the one shown, and whether it was chosen (not the default)
