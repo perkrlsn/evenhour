@@ -229,7 +229,9 @@ function renderDots(): void {
   }));
   if (had >= 0) (dots.children[Math.min(had, dots.children.length - 1)] as HTMLElement | undefined)?.focus({ preventScroll: true });
 }
-function renderPlacesPanel(): void {
+/** The list in the settings. Only while the panel is open (or about to open): a list that grows while the panel fades out would make its buttons jump. */
+function renderPlacesPanel(aboutToOpen = false): void {
+  if (!aboutToOpen && !isOpen()) return;
   const rows = $('places-list'), focused = document.activeElement, row = focused?.closest('#places-list li') ?? null, had = row ? Array.from(rows.children).indexOf(row) : -1;
   const hadRemove = focused instanceof Element && focused.classList.contains('place-remove');
   $('places').hidden = !located;
@@ -247,14 +249,20 @@ function renderPlacesPanel(): void {
     (hadRemove && remove && !remove.disabled ? remove : li?.querySelector<HTMLElement>('.place-pick'))?.focus({ preventScroll: true });
   }
 }
-let adding = false; // the next city picked is added as another place
+/** Adding a place uses the one search field, a step at a time: first the city, then (optionally) a name. Nothing appears or moves. */
+let adding: { pending: Place | null } | null = null;
 function setAdding(on: boolean): void {
-  adding = on; $('add-form').hidden = !on; $('add-place').hidden = on; useLocation.hidden = on;
-  input.placeholder = on ? 'Search a city to add…' : 'Search a city…'; setStatus(on ? 'Search for the city to add.' : '');
-  if (on) $('place-name').focus({ preventScroll: true }); // the name comes first, above the search else ($('place-name') as HTMLInputElement).value = '';
+  adding = on ? { pending: null } : null;
+  $('add-place').textContent = on ? 'Cancel' : 'Add a place'; useLocation.style.visibility = on ? 'hidden' : '';
+  input.value = ''; input.removeAttribute('maxlength'); input.placeholder = on ? 'Search a city to add…' : 'Search a city…'; renderList([]);
+  setStatus(on ? 'Search for the city to add.' : '');
+  if (on) input.focus({ preventScroll: true });
 }
-$('add-place').addEventListener('click', () => setAdding(true));
-$('add-cancel').addEventListener('click', () => setAdding(false));
+function finishAdding(): void {
+  if (!adding?.pending) return;
+  const place = adding.pending, name = input.value; setAdding(false); closePanel(true); addFromPick(place, name); // close first, then change the places
+}
+$('add-place').addEventListener('click', () => setAdding(adding === null));
 
 // A sideways swipe on the sea moves to the next or previous place. On the sky, a drag moves time instead.
 let swipe: { id: number; x: number; y: number } | null = null;
@@ -307,18 +315,20 @@ document.addEventListener('keydown', e => { // registered before the panel's Esc
 // ---- settings panel ----------------------------------------------------------------------------------
 const isOpen = (): boolean => panel.hasAttribute('data-open');
 function openPanel(focusInput = true): void {
+  renderPlacesPanel(true);
   panel.setAttribute('data-open', ''); panel.removeAttribute('inert'); cog.setAttribute('aria-expanded', 'true');
   if (focusInput) { void panel.offsetWidth; input.focus({ preventScroll: true }); } // flush styles first: a still-hidden panel cannot take focus
 }
 function closePanel(returnFocus: boolean): void {
   panel.removeAttribute('data-open'); panel.setAttribute('inert', ''); cog.setAttribute('aria-expanded', 'false');
-  searchCtl.cancel(); renderList([]); setAdding(false); if (returnFocus) cog.focus({ preventScroll: true });
+  searchCtl.cancel(); renderList([]); if (adding) setAdding(false); else setStatus(''); if (returnFocus) cog.focus({ preventScroll: true });
 }
 cog.addEventListener('click', () => (isOpen() ? closePanel(true) : openPanel()));
 document.addEventListener('pointerdown', e => { if (isOpen() && !panel.contains(e.target as Node) && !cog.contains(e.target as Node)) closePanel(false); });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !isOpen()) return;
-  if (!list.hidden) { searchCtl.cancel(); renderList([]); } else closePanel(true);
+  if (adding) setAdding(false); // back out of adding first
+  else if (!list.hidden) { searchCtl.cancel(); renderList([]); } else closePanel(true);
 });
 
 // ---- city search with autocomplete (static shard files; no server) -----------------------------------
@@ -374,6 +384,7 @@ const searchCtl = createSearchController<CityResult>({
   onError: () => { renderList([]); setStatus('Search is unavailable right now.', true); }
 });
 input.addEventListener('input', () => {
+  if (adding?.pending) return; // typing a name, not searching
   const text = input.value.trim();
   searchCtl.cancel(); renderList([]); setStatus(''); // stale suggestions never stay pickable while typing
   if (!text) return;
@@ -388,6 +399,7 @@ input.addEventListener('input', () => {
 input.addEventListener('keydown', e => {
   if (e.key === 'ArrowDown') { e.preventDefault(); setActive(active + 1); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(active < 0 ? options.length - 1 : active - 1); }
+  else if (e.key === 'Enter' && adding?.pending) { e.preventDefault(); finishAdding(); }
   else if (e.key === 'Enter') { e.preventDefault(); if (options.length) void pick(active < 0 ? 0 : active); }
 });
 async function pick(i: number): Promise<void> {
@@ -397,8 +409,11 @@ async function pick(i: number): Promise<void> {
   const place = await it.pick();
   if (!gate.isCurrent(token)) return; // a newer choice happened while this one was resolving
   input.value = ''; setStatus(''); const chosen = { ...place, tz: validTz(place.tz) };
-  if (adding) { addFromPick(chosen, ($('place-name') as HTMLInputElement).value); setAdding(false); } else setLocation(chosen);
-  closePanel(true);
+  if (adding) { // the city is chosen: the same field now asks for an optional name
+    adding.pending = chosen; renderList([]); input.value = ''; input.maxLength = 24; input.placeholder = 'Name it, such as Mum';
+    setStatus(`Adding ${chosen.label.split(',')[0]}. Type a name, or press Enter.`); input.focus({ preventScroll: true }); return;
+  }
+  setLocation(chosen); closePanel(true);
 }
 useLocation.addEventListener('click', () => {
   const token = gate.begin();
@@ -474,8 +489,8 @@ phaseBtn.addEventListener('click', () => tooltip.toggle());
 document.addEventListener('pointerdown', e => { if (!phaseWrap.contains(e.target as Node)) tooltip.closeAll(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') tooltip.escape(); });
 // The on-screen keyboard must cover the scene, not squeeze it: while the search box has focus, a height-only resize is the keyboard, so the canvas is left alone.
-window.addEventListener('resize', () => { if (shouldRefit(lastFit, pageSize(), document.activeElement === input || document.activeElement === $('place-name'))) requestAnimationFrame(fit); });
-for (const field of [input, $('place-name')]) field.addEventListener('blur', () => { if (shouldRefit(lastFit, pageSize(), false)) requestAnimationFrame(fit); });
+window.addEventListener('resize', () => { if (shouldRefit(lastFit, pageSize(), document.activeElement === input)) requestAnimationFrame(fit); });
+input.addEventListener('blur', () => { if (shouldRefit(lastFit, pageSize(), false)) requestAnimationFrame(fit); });
 /** Keep the suggestion list above the keyboard: its height follows the visible part of the screen. */
 function fitList(): void {
   const vv = window.visualViewport;
