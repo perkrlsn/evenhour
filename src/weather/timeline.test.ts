@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { FAIR } from './conditions.ts';
 import type { Hour, Weather } from './conditions.ts';
 import { SNOW_ROWS_MAX } from './layers.ts';
-import { snowLevelAt, weatherAt } from './timeline.ts';
+import { forecastNote, snowLevelAt, weatherAt } from './timeline.ts';
 
 const H = 3_600_000;
 const W = (o: Partial<Weather>): Weather => ({ ...FAIR, ...o });
@@ -44,4 +44,14 @@ describe('snowLevelAt', () => {
   });
   test('the same moment always gives the same depth', () => { expect(snowLevelAt(h, 4 * H)).toBe(snowLevelAt(h, 4 * H)); });
   test('no data, no snow', () => { expect(snowLevelAt([], H)).toBe(0); expect(snowLevelAt(h, -H)).toBe(0); });
+});
+
+describe('forecastNote', () => {
+  const h = hours({}, {}, {}); // 00:00 to 02:00 UTC on 1 Jan 1970, a Thursday
+  test('says when the forecast ends or starts, in the place\'s time zone', () => {
+    expect(forecastNote(h, 6 * H, 'Europe/Stockholm')).toBe('no forecast after Thu 1 Jan');
+    expect(forecastNote(h, 30 * H, 'Europe/Stockholm')).toBe('no forecast after Thu 1 Jan');
+    expect(forecastNote(h.map(x => ({ ...x, t: x.t + 10 * 24 * H })), 5 * H, 'Asia/Tokyo')).toBe('no weather before Sun 11 Jan');
+  });
+  test('nothing inside the forecast, or when there is none', () => { expect(forecastNote(h, H, 'Europe/Stockholm')).toBeNull(); expect(forecastNote([], H, 'Europe/Stockholm')).toBeNull(); });
 });

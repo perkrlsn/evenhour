@@ -40,3 +40,18 @@ export function snowLevelAt(hours: Hour[], t: number): number {
   }
   return level;
 }
+
+const noteDate = (t: number, tz: string): string => {
+  const p: Record<string, string> = {};
+  for (const x of new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short' }).formatToParts(new Date(t))) p[x.type] = x.value;
+  return `${p.weekday} ${p.day} ${p.month}`;
+};
+
+/** Where the weather stops: set it beside the place when scrubbing outside the forecast. Null inside it. */
+export function forecastNote(hours: Hour[], moment: number, tz: string): string | null {
+  if (!hours.length || weatherAt(hours, moment)) return null;
+  const first = hours[0]!.t, last = hours[hours.length - 1]!.t;
+  if (moment < first) return `no weather before ${noteDate(first, tz)}`;
+  if (moment > last + HOUR_MS) return `no forecast after ${noteDate(last, tz)}`;
+  return null;
+}

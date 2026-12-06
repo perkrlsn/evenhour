@@ -126,3 +126,39 @@ describe('safeties', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('prefetch: the other places', () => {
+  const tick = () => vi.advanceTimersByTimeAsync(0);
+  test('fetches a place with nothing cached, keeps it, and a later request delivers it without fetching', async () => {
+    const kv = memory(), a = make({ kv }); a.svc.prefetch(35.7, 139.7); await tick(); expect(a.fetchMock).toHaveBeenCalledTimes(1);
+    const b = make({ kv }); const got: Weather[] = []; b.svc.request(35.7, 139.7, f => got.push(f.current)); await settle();
+    expect(got).toHaveLength(1); expect(b.fetchMock).not.toHaveBeenCalled();
+  });
+  test('nothing for a fresh place, a hidden tab, weather switched off, or a busy budget', async () => {
+    const kv = memory(); const a = make({ kv }); a.svc.prefetch(35.7, 139.7); await tick();
+    a.svc.prefetch(20, 20); await tick(); expect(a.fetchMock).toHaveBeenCalledTimes(1); // 10 s gap not over: skipped, no throw
+    clock = 11_000; a.svc.prefetch(35.7, 139.7); await tick(); expect(a.fetchMock).toHaveBeenCalledTimes(1); // fresh
+    visible = false; a.svc.prefetch(10, 10); await tick(); visible = true; expect(a.fetchMock).toHaveBeenCalledTimes(1);
+    const off = make({ enabled: false }); off.svc.prefetch(1, 1); await tick(); expect(off.fetchMock).not.toHaveBeenCalled();
+  });
+  test('it never calls the current place\'s callback or takes its place', async () => {
+    const { svc } = make(); const got: Weather[] = [];
+    svc.request(59.3, 18.1, f => got.push(f.current)); await settle(); expect(got).toHaveLength(1);
+    clock = 11_000; svc.prefetch(35.7, 139.7); await tick(); expect(got).toHaveLength(1);
+  });
+  test('it waits while the current place has no fresh forecast, so it never delays it', async () => {
+    const { svc, fetchMock } = make(); svc.request(59.3, 18.1, () => {}); svc.prefetch(35.7, 139.7); await tick();
+    expect(fetchMock).not.toHaveBeenCalled(); await settle(); expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]![0])).toContain('latitude=59.3');
+  });
+  test('six places in a row cost one request, then one every 10 seconds', async () => {
+    const { svc, fetchMock } = make();
+    for (let i = 0; i < 6; i++) svc.prefetch(i * 10, i * 10); await tick(); expect(fetchMock).toHaveBeenCalledTimes(1);
+    for (let i = 1; i < 6; i++) { clock += 10_000; svc.prefetch(i * 10, i * 10); await tick(); }
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+  test('a failure starts the usual backoff', async () => {
+    const { svc, fetchMock } = make({ fetch: async () => new Response('', { status: 500 }) }); svc.prefetch(1, 1); await tick(); clock = 60_000; svc.prefetch(2, 2); await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

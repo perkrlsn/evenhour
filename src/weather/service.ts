@@ -17,7 +17,7 @@ export interface WeatherDeps {
 }
 interface Req { lat: number; lon: number; key: string; cb: (f: Forecast) => void }
 
-export function createWeatherService(deps: WeatherDeps): { request(lat: number, lon: number, cb: (f: Forecast) => void): void; refreshIfStale(): void; cancel(): void } {
+export function createWeatherService(deps: WeatherDeps): { request(lat: number, lon: number, cb: (f: Forecast) => void): void; prefetch(lat: number, lon: number): void; refreshIfStale(): void; cancel(): void } {
   const cache = createWeatherCache(deps.kv, deps.now), budget = createBudget(deps.kv, deps.now);
   const settleMs = deps.settleMs ?? 400, enabledOpt = deps.enabled ?? WEATHER_ENABLED, isEnabled = (): boolean => WEATHER_ENABLED && (typeof enabledOpt === 'function' ? enabledOpt() : enabledOpt), base = deps.base ?? WEATHER_BASE;
   let current: Req | null = null, timer: ReturnType<typeof setTimeout> | undefined;
@@ -34,16 +34,20 @@ export function createWeatherService(deps: WeatherDeps): { request(lat: number, 
     const hit = cache.get(req.key);
     if (retried && hit?.fresh) { req.cb(hit.forecast); return; } // another tab got there first: use its answer
     if (!budget.canRequest() || !budget.tryLock(req.key)) { retryLater(req, retried); return; }
+    const got = await download(req);
+    if (got && current?.key === req.key && isEnabled()) current.cb(got); // an answer for a place we have left, or with weather switched off, is kept but not shown
+  }
+
+  /** The request itself, with the budget's bookkeeping: the caller holds the lock. The answer is cached. */
+  async function download(req: { lat: number; lon: number; key: string }): Promise<Forecast | null> {
     budget.recordRequest();
-    let got: Forecast | null = null;
     try {
       const res = await deps.fetch(buildUrl(base, req.lat, req.lon));
-      if (!res.ok) { budget.recordFailure(res.status === 429 ? Number(res.headers.get('Retry-After')) : null); return; }
+      if (!res.ok) { budget.recordFailure(res.status === 429 ? Number(res.headers.get('Retry-After')) : null); return null; }
       const parsed = parseForecast(await res.json());
-      if (!parsed) { budget.recordFailure(); return; } // a body we cannot use counts as a failure
-      cache.put(req.key, parsed); budget.recordSuccess(); got = parsed;
-    } catch { if (!deps.leaving?.()) budget.recordFailure(); } finally { budget.unlock(req.key); }
-    if (got && current?.key === req.key && isEnabled()) current.cb(got); // an answer for a place we have left, or with weather switched off, is kept but not shown
+      if (!parsed) { budget.recordFailure(); return null; } // a body we cannot use counts as a failure
+      cache.put(req.key, parsed); budget.recordSuccess(); return parsed;
+    } catch { if (!deps.leaving?.()) budget.recordFailure(); return null; } finally { budget.unlock(req.key); }
   }
 
   return {
@@ -54,6 +58,14 @@ export function createWeatherService(deps: WeatherDeps): { request(lat: number, 
       if (hit) cb(hit.forecast);
       if (hit?.fresh || !isEnabled()) return;
       timer = setTimeout(() => { void fetchNow(req); }, settleMs);
+    },
+    /** Quietly gets another place's forecast into the cache, if the budget allows right now. Never before the current place has its own. */
+    prefetch(lat, lon) {
+      if (!isEnabled() || !deps.visible()) return;
+      if (current && !cache.get(current.key)?.fresh) return;
+      const key = cellKey(lat, lon);
+      if (cache.get(key)?.fresh || !budget.canRequest() || !budget.tryLock(key)) return;
+      void download({ lat, lon, key });
     },
     refreshIfStale() {
       if (!current || !deps.visible() || !isEnabled()) return;
