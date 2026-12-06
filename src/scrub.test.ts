@@ -2,37 +2,49 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createScrub, dayWord, dragTime, isScrubDrag, scrubRange, stepTime } from './scrub.ts';
 
 const H = 3_600_000, MIN = 60_000, TZ = 'Europe/Stockholm', at = (s: string): number => Date.parse(s);
-const range = scrubRange(at('2026-12-04T12:34:00Z'), TZ);
 
 describe('scrubRange', () => {
-  test('from local midnight today to the last step of tomorrow', () => {
-    expect(range.min).toBe(at('2026-12-03T23:00:00Z')); expect(range.max).toBe(at('2026-12-05T23:00:00Z') - 5 * MIN);
-  });
-  test('short and long DST days', () => {
-    for (const [now, hours] of [['2027-03-28T12:00:00Z', 23 + 24], ['2026-10-25T12:00:00Z', 25 + 24]] as const) {
-      const r = scrubRange(at(now), TZ); expect((r.max + 5 * MIN - r.min) / H).toBe(hours);
-    }
+  test('a hundred years either way: effectively no limit', () => {
+    const now = at('2026-12-04T12:34:00Z'), r = scrubRange(now, TZ);
+    expect(r.min).toBeLessThanOrEqual(now - 99 * 365 * 24 * H); expect(r.max).toBeGreaterThanOrEqual(now + 99 * 365 * 24 * H);
+    expect(Number.isFinite(r.min) && Number.isFinite(r.max)).toBe(true);
   });
 });
 
 describe('moving', () => {
-  const t = at('2026-12-04T12:00:00Z');
-  test('one screen width is 12 hours, right is forward', () => { expect(dragTime(t, 400, 400, range)).toBe(t + 12 * H); expect(dragTime(t, -200, 400, range)).toBe(t - 6 * H); });
-  test('5-minute steps, inside the range', () => {
-    expect(dragTime(t + 7000, 1, 400, range) % (5 * MIN)).toBe(0);
-    expect(dragTime(t, 1e6, 400, range)).toBe(range.max); expect(dragTime(t, -1e6, 400, range)).toBe(range.min);
+  const t = at('2026-12-04T12:00:00Z'), range = scrubRange(t, TZ);
+  test('a short drag is fine and slow, right is forward, left is back, the same distance either way', () => {
+    const short = dragTime(t, 40, 400, range) - t; // a tenth of the screen
+    expect(short).toBeGreaterThan(H); expect(short).toBeLessThan(3 * H);
+    expect(dragTime(t, -40, 400, range) - t).toBe(-short);
+  });
+  test('the further the finger goes, the faster time runs: half a screen is days, a whole screen is months', () => {
+    const at = (u: number) => dragTime(t, u * 400, 400, range) - t;
+    for (const u of [0.05, 0.1, 0.25, 0.5, 0.75]) expect(at(u + 0.05) / at(u)).toBeGreaterThan((u + 0.05) / u); // faster than steady
+    expect(at(0.5)).toBeGreaterThan(48 * H); expect(at(1)).toBeGreaterThan(150 * 24 * H);
+    let prev = -1; for (let u = 0; u <= 1; u += 0.01) { expect(at(u)).toBeGreaterThanOrEqual(prev); prev = at(u); }
+  });
+  test('5-minute steps, and a limit only far beyond what anyone scrubs to', () => {
+    expect(dragTime(t + 7000, 1, 400, range) % (5 * MIN)).toBe(0); expect(dragTime(t, 333, 400, range) % (5 * MIN)).toBe(0);
+    expect(dragTime(t, 1e9, 400, range)).toBe(range.max); expect(dragTime(t, -1e9, 400, range)).toBe(range.min);
     expect(dragTime(t, 100, 0, range)).toBe(t);
   });
-  test('arrows move 15 minutes, or an hour', () => {
-    expect(stepTime(t, 1, false, range)).toBe(t + 15 * MIN); expect(stepTime(t, -1, true, range)).toBe(t - H); expect(stepTime(range.max, 1, true, range)).toBe(range.max);
+  test('arrows move 15 minutes, an hour with Shift', () => {
+    expect(stepTime(t, 1, 'quarter', range)).toBe(t + 15 * MIN); expect(stepTime(t, -1, 'hour', range)).toBe(t - H);
+  });
+  test('up and down move days, and weeks with Shift', () => {
+    expect(stepTime(t, 1, 'day', range)).toBe(t + 24 * H); expect(stepTime(t, -1, 'week', range)).toBe(t - 7 * 24 * H);
+    expect(stepTime(range.max, 1, 'week', range)).toBe(range.max);
   });
   test('only a sideways movement starts scrubbing', () => {
     for (const [dx, dy] of [[0, 0], [5, 0], [10, 30]] as const) expect(isScrubDrag(dx, dy)).toBe(false);
     expect(isScrubDrag(-12, 3)).toBe(true);
   });
-  test('the day is named in the place\'s time zone', () => {
-    const now = at('2026-12-04T12:00:00Z');
-    expect(dayWord(at('2026-12-04T00:00:00Z'), now, TZ)).toBe('Today'); expect(dayWord(at('2026-12-04T23:30:00Z'), now, TZ)).toBe('Tomorrow');
+  test('the day is named in the place\'s time zone: yesterday, today, tomorrow, then the date', () => {
+    const now = at('2026-12-04T12:00:00Z'), name = (iso: string) => dayWord(at(iso), now, TZ);
+    expect(name('2026-12-03T10:00:00Z')).toBe('Yesterday'); expect(name('2026-12-04T00:00:00Z')).toBe('Today'); expect(name('2026-12-04T23:30:00Z')).toBe('Tomorrow');
+    expect(name('2026-12-14T12:00:00Z')).toBe('Mon 14 Dec'); expect(name('2026-11-20T12:00:00Z')).toBe('Fri 20 Nov');
+    expect(name('2028-03-01T12:00:00Z')).toBe('Wed 1 Mar 2028'); // far off: the year too
   });
 });
 

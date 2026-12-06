@@ -211,9 +211,11 @@ $('scrub-now').addEventListener('click', backToNow);
 document.addEventListener('keydown', e => { // registered before the panel's Escape handler, so Escape there only closes the panel
   if (isOpen() || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
   if (e.key === 'Escape') { backToNow(); return; }
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const vertical = e.key === 'ArrowUp' || e.key === 'ArrowDown';
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && !vertical) return;
   e.preventDefault(); tooltip.closeAll(); hint.dismiss();
-  scrub.set(stepTime(shownTime(), e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey, range()));
+  const forward = e.key === 'ArrowRight' || e.key === 'ArrowUp';
+  scrub.set(stepTime(shownTime(), forward ? 1 : -1, vertical ? (e.shiftKey ? 'week' : 'day') : (e.shiftKey ? 'hour' : 'quarter'), range()));
 });
 
 // ---- settings panel ----------------------------------------------------------------------------------
