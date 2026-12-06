@@ -165,7 +165,7 @@ describe('prefetch: the other places', () => {
     clock = 11_000; expect(svc.prefetch(35.7, 139.7)).toBe('started'); await tick();
     const got: Weather[] = []; clock = 12_000; svc.request(-33.9, 151.2, f => got.push(f.current)); await vi.advanceTimersByTimeAsync(500);
     expect(fetchMock).toHaveBeenCalledTimes(2); expect(got).toHaveLength(0); // waiting for the gap, not dropped
-    clock = 22_000; await vi.advanceTimersByTimeAsync(6000); expect(fetchMock).toHaveBeenCalledTimes(3); expect(got).toHaveLength(1);
+    clock = 22_000; await vi.advanceTimersByTimeAsync(10_000); expect(fetchMock).toHaveBeenCalledTimes(3); expect(got).toHaveLength(1); // the retry waits for the gap (about 9 s here)
   });
   test('six places in a row cost one request, then one every 10 seconds', async () => {
     const { svc, fetchMock } = make();
