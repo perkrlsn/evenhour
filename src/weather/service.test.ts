@@ -129,6 +129,15 @@ describe('safeties', () => {
 
 describe('prefetch: the other places', () => {
   const tick = () => vi.advanceTimersByTimeAsync(0);
+  test('says what it did, so the page knows whether to try again soon', async () => {
+    const { svc } = make();
+    svc.request(59.3, 18.1, () => {}); expect(svc.prefetch(35.7, 139.7)).toBe('later'); // the current place has no forecast yet
+    await settle(); expect(svc.prefetch(35.7, 139.7)).toBe('later'); // the 10 s gap since its request
+    clock = 11_000; expect(svc.prefetch(35.7, 139.7)).toBe('started'); await tick();
+    expect(svc.prefetch(35.7, 139.7)).toBe('fresh'); expect(svc.prefetch(59.3, 18.1)).toBe('fresh');
+    const off = make({ enabled: false }); expect(off.svc.prefetch(1, 1)).toBe('off');
+    visible = false; expect(svc.prefetch(10, 10)).toBe('off'); visible = true;
+  });
   test('fetches a place with nothing cached, keeps it, and a later request delivers it without fetching', async () => {
     const kv = memory(), a = make({ kv }); a.svc.prefetch(35.7, 139.7); await tick(); expect(a.fetchMock).toHaveBeenCalledTimes(1);
     const b = make({ kv }); const got: Weather[] = []; b.svc.request(35.7, 139.7, f => got.push(f.current)); await settle();

@@ -11,13 +11,16 @@ export function buildUrl(base: string, lat: number, lon: number): string {
     + '&hourly=temperature_2m,weather_code,cloud_cover&past_days=1&forecast_days=2&temperature_unit=celsius&timeformat=unixtime&timezone=auto';
 }
 
+/** What a prefetch did: started a request, found the place fresh already, has to wait (try again in about ten seconds), or is not wanted now. */
+export type PrefetchResult = 'started' | 'fresh' | 'later' | 'off';
+
 export interface WeatherDeps {
   fetch: typeof fetch; kv: KV; now(): number; visible(): boolean; leaving?: () => boolean; // leaving: the page is closing, so a cut-off request is not the server's fault
   settleMs?: number; enabled?: boolean | (() => boolean); base?: string;
 }
 interface Req { lat: number; lon: number; key: string; cb: (f: Forecast) => void }
 
-export function createWeatherService(deps: WeatherDeps): { request(lat: number, lon: number, cb: (f: Forecast) => void): void; prefetch(lat: number, lon: number): void; refreshIfStale(): void; cancel(): void } {
+export function createWeatherService(deps: WeatherDeps): { request(lat: number, lon: number, cb: (f: Forecast) => void): void; prefetch(lat: number, lon: number): PrefetchResult; refreshIfStale(): void; cancel(): void } {
   const cache = createWeatherCache(deps.kv, deps.now), budget = createBudget(deps.kv, deps.now);
   const settleMs = deps.settleMs ?? 400, enabledOpt = deps.enabled ?? WEATHER_ENABLED, isEnabled = (): boolean => WEATHER_ENABLED && (typeof enabledOpt === 'function' ? enabledOpt() : enabledOpt), base = deps.base ?? WEATHER_BASE;
   let current: Req | null = null, timer: ReturnType<typeof setTimeout> | undefined;
@@ -61,11 +64,12 @@ export function createWeatherService(deps: WeatherDeps): { request(lat: number, 
     },
     /** Quietly gets another place's forecast into the cache, if the budget allows right now. Never before the current place has its own. */
     prefetch(lat, lon) {
-      if (!isEnabled() || !deps.visible()) return;
-      if (current && !cache.get(current.key)?.fresh) return;
+      if (!isEnabled() || !deps.visible()) return 'off';
+      if (current && !cache.get(current.key)?.fresh) return 'later';
       const key = cellKey(lat, lon);
-      if (cache.get(key)?.fresh || !budget.canRequest() || !budget.tryLock(key)) return;
-      void download({ lat, lon, key });
+      if (cache.get(key)?.fresh) return 'fresh';
+      if (!budget.canRequest() || !budget.tryLock(key)) return 'later';
+      void download({ lat, lon, key }); return 'started';
     },
     refreshIfStale() {
       if (!current || !deps.visible() || !isEnabled()) return;

@@ -8,7 +8,7 @@ import type { CityResult, FetchShard } from './cities/search.ts';
 import { gridFile, gridKey } from './cities/shards.ts';
 import type { CityRow, NearRow } from './cities/shards.ts';
 import { nearestCity, nearLabel } from './cities/nearest.ts';
-import { browserTz, coordsPlace, isSavedPlace, locate, parseCoords, validTz } from './place.ts';
+import { browserTz, coordsPlace, locate, parseCoords, validTz } from './place.ts';
 import type { Place } from './place.ts';
 import { formatClock, utcOffset } from './clock.ts';
 import { moonInfo } from './moon.ts';
@@ -24,7 +24,10 @@ import { registerServiceWorker } from './pwa/register.ts';
 import { createInstallPrompt, showIosHint } from './pwa/install.ts';
 import { FAIR, summary } from './weather/conditions.ts';
 import type { Forecast, Weather } from './weather/conditions.ts';
-import { snowLevelAt, weatherAt } from './weather/timeline.ts';
+import { forecastNote, snowLevelAt, weatherAt } from './weather/timeline.ts';
+import { MAX_PLACES, addPlace, loadPlaces, placeLine, removePlace, replaceCurrent, savePlaces, selectPlace, stepPlace } from './places.ts';
+import type { NamedPlace, Places } from './places.ts';
+import { isPlaceSwipe } from './ui/swipe.ts';
 import { almanac } from './almanac.ts';
 import { NIGHT_MAX, ambientHorizon, ambientSizes, burnInOffset, nextSunLine, nightLevel, nightText } from './ambient/view.ts';
 import { createReveal, createWakeLock, isNewVersion, mayReload } from './ambient/stay.ts';
@@ -42,7 +45,7 @@ const iconCtx = $<HTMLCanvasElement>('moon-icon').getContext('2d')!;
 const HINT = 'Search any city, or type lat, lon';
 
 const DEFAULT: Place = { lat: 51.51, lon: -0.13, tz: 'Europe/London', label: 'London, United Kingdom' };
-let loc: Place = DEFAULT, located = false, snap: Snapshot | null = null;
+let places: Places = { list: [DEFAULT], current: 0 }, loc: NamedPlace = DEFAULT, located = false, snap: Snapshot | null = null; // the places you keep, the one shown, and whether it was chosen (not the default)
 let snowLevel = 0; // snow lying on the ground at the shown moment, worked out from the hourly data
 let forecast: Forecast | null = null; // what we know about the shown place's weather
 let shown: Weather = FAIR, haveWeather = false; // what the scene and place line show; fair weather until (and unless) real weather arrives
@@ -57,13 +60,15 @@ const store = {
   set(key: string, value: string): void { try { localStorage.setItem(key, value); } catch { /* private mode: just don't remember */ } }
 };
 const kv = { getItem: (k: string): string | null => store.get(k), setItem: (k: string, v: string): void => store.set(k, v) };
+{ const saved = loadPlaces(kv); if (saved) { places = saved; loc = saved.list[saved.current]!; located = true; } }
 let ambient = store.get('daylight.ambient') === '1'; // left on in a room: see the ambient section below
 let prefs = loadPrefs(kv, navigator.language, browserTz()), leaving = false; // leaving: set while the page unloads, so a request cut off by a reload is not counted as a failure
 addEventListener('pagehide', () => { leaving = true; }); addEventListener('pageshow', () => { leaving = false; });
 const weatherService = createWeatherService({ fetch: (...a) => fetch(...a), kv, now: () => Date.now(), visible: () => document.visibilityState === 'visible', leaving: () => leaving, enabled: () => prefs.enabled });
 function renderPlace(): void {
-  const wx = prefs.enabled && haveWeather ? ` · ${summary(shown, prefs.unit)}` : '';
-  $('place').textContent = loc.label + (located ? '' : ' · default') + wx;
+  const moment = scrub.moment(), note = moment !== null && forecast ? forecastNote(forecast.hours, moment, loc.tz) : null; // scrubbed beyond the forecast: say so
+  const wx = note ? ` · ${note}` : prefs.enabled && haveWeather ? ` · ${summary(shown, prefs.unit)}` : '';
+  $('place-text').textContent = placeLine(loc) + (located ? '' : ' · default') + wx;
 }
 /** The weather and snow for the shown moment. Outside what the forecast covers: fair weather, and no weather text. */
 function applyWeather(): void {
@@ -75,7 +80,20 @@ function weatherChanged(): void { applyWeather(); renderPlace(); drawNow(); }
 function requestWeather(): void {
   forecast = null; weatherChanged();
   if (!prefs.enabled) { weatherService.cancel(); return; }
-  weatherService.request(loc.lat, loc.lon, f => { if (!prefs.enabled) return; forecast = f; weatherChanged(); });
+  weatherService.request(loc.lat, loc.lon, f => { if (!prefs.enabled) return; forecast = f; weatherChanged(); prefetchOthers(); });
+}
+/** Quietly keeps the other places' forecasts in the cache, so a swipe shows weather at once. The budget allows one request in ten seconds. */
+let prefetchTimer: ReturnType<typeof setTimeout> | undefined;
+function prefetchOthers(): void {
+  clearTimeout(prefetchTimer); if (!prefs.enabled) return;
+  let again = false;
+  for (const [i, p] of places.list.entries()) {
+    if (i === places.current) continue;
+    const result = weatherService.prefetch(p.lat, p.lon);
+    if (result === 'started') { again = true; break; } // one at a time: the budget allows the next in ten seconds
+    if (result === 'later') again = true;
+  }
+  if (again) prefetchTimer = setTimeout(prefetchOthers, 11_000);
 }
 function now(): Date { const d = fixedNow ? new Date(fixedNow) : new Date(); return Number.isNaN(d.getTime()) ? new Date() : d; }
 
@@ -184,7 +202,65 @@ function render(): void {
   if (ambient) $('ambient-line').textContent = special?.line ?? nextSunLine(date, loc.lat, loc.lon, loc.tz);
   renderTip(info, special); paint(s);
 }
-function setLocation(next: Place): void { drag = null; scrub.reset(); loc = next; located = true; store.set('daylight.loc', JSON.stringify(next)); render(); requestWeather(); }
+/** Makes `next` the list of places: remembered, and shown in the dots and the settings. */
+function adopt(next: Places): void { places = next; loc = places.list[places.current]!; savePlaces(kv, places); renderDots(); renderPlacesPanel(); }
+/** The search and "use my location" change the place you are looking at. */
+function setLocation(next: Place): void { drag = null; scrub.reset(); located = true; adopt(replaceCurrent(places, next)); render(); requestWeather(); }
+function goToPlace(next: Places): void { if (next === places) return; drag = null; scrub.reset(); adopt(next); render(); requestWeather(); }
+function addFromPick(place: Place, name: string): void {
+  drag = null; scrub.reset();
+  adopt(addPlace(located ? places : { list: [], current: 0 }, { ...place, ...(name.trim() ? { name } : {}) })); located = true; // the default place is not a place you chose: the first one replaces it
+  render(); requestWeather();
+}
+function removeAt(index: number): void {
+  const wasCurrent = index === places.current, next = removePlace(places, index); if (next === places) return;
+  adopt(next); if (wasCurrent) { drag = null; scrub.reset(); render(); requestWeather(); }
+}
+function renderDots(): void {
+  const dots = $('dots'); dots.hidden = places.list.length < 2;
+  dots.replaceChildren(...places.list.map((p, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'dot'; b.setAttribute('aria-label', placeLine(p));
+    if (i === places.current) b.setAttribute('aria-current', 'true');
+    b.addEventListener('click', () => goToPlace(selectPlace(places, i)));
+    return b;
+  }));
+}
+function renderPlacesPanel(): void {
+  $('places').hidden = !located;
+  $('places-list').replaceChildren(...places.list.map((p, i) => {
+    const li = document.createElement('li'), pick = document.createElement('button'), remove = document.createElement('button');
+    pick.type = remove.type = 'button'; pick.className = 'place-pick'; pick.textContent = placeLine(p); if (i === places.current) pick.setAttribute('aria-current', 'true');
+    pick.addEventListener('click', () => { goToPlace(selectPlace(places, i)); closePanel(true); });
+    remove.className = 'place-remove'; remove.textContent = '×'; remove.setAttribute('aria-label', `Remove ${placeLine(p)}`); remove.disabled = places.list.length < 2;
+    remove.addEventListener('click', () => removeAt(i));
+    li.append(pick, remove); return li;
+  }));
+  ($('add-place') as HTMLButtonElement).disabled = places.list.length >= MAX_PLACES;
+}
+let adding = false; // the next city picked is added as another place
+function setAdding(on: boolean): void {
+  adding = on; $('add-form').hidden = !on; $('add-place').hidden = on; useLocation.hidden = on;
+  input.placeholder = on ? 'Search a city to add…' : 'Search a city…'; setStatus(on ? 'Search for the city to add.' : '');
+  if (on) $('place-name').focus({ preventScroll: true }); else ($('place-name') as HTMLInputElement).value = '';
+}
+$('add-place').addEventListener('click', () => setAdding(true));
+$('add-cancel').addEventListener('click', () => setAdding(false));
+
+// A sideways swipe on the sea moves to the next or previous place. On the sky, a drag moves time instead.
+let swipe: { id: number; x: number; y: number } | null = null;
+document.addEventListener('pointerdown', e => {
+  swipe = null;
+  if (!e.isPrimary || e.button !== 0 || isOpen() || places.list.length < 2 || e.clientY < size.horizon * pageSize().h) return;
+  if (e.target instanceof Element && e.target.closest('button, a, input, .tip, .panel')) return;
+  swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
+});
+document.addEventListener('pointermove', e => {
+  if (!swipe || e.pointerId !== swipe.id) return;
+  const dir = isPlaceSwipe(e.clientX - swipe.x, e.clientY - swipe.y);
+  if (dir !== 0) { swipe = null; goToPlace(stepPlace(places, dir)); }
+  else if (Math.abs(e.clientY - swipe.y) >= 24) swipe = null; // it went vertical
+});
+for (const type of ['pointerup', 'pointercancel'] as const) document.addEventListener(type, () => { swipe = null; });
 
 // ---- moving through time ------------------------------------------------------------------------------
 let renderQueued = false;
@@ -226,7 +302,7 @@ function openPanel(focusInput = true): void {
 }
 function closePanel(returnFocus: boolean): void {
   panel.removeAttribute('data-open'); panel.setAttribute('inert', ''); cog.setAttribute('aria-expanded', 'false');
-  searchCtl.cancel(); renderList([]); setStatus(''); if (returnFocus) cog.focus({ preventScroll: true });
+  searchCtl.cancel(); renderList([]); setAdding(false); if (returnFocus) cog.focus({ preventScroll: true });
 }
 cog.addEventListener('click', () => (isOpen() ? closePanel(true) : openPanel()));
 document.addEventListener('pointerdown', e => { if (isOpen() && !panel.contains(e.target as Node) && !cog.contains(e.target as Node)) closePanel(false); });
@@ -251,7 +327,7 @@ async function nameNearestCity(lat: number, lon: number): Promise<void> {
     if (!res.ok) return; // 404: no cities in that cell
     const label = nearLabel(nearestCity((await res.json()) as NearRow[], lat, lon));
     if (label === 'Your location' || loc.lat !== lat || loc.lon !== lon || loc.label !== 'Your location') return; // the user chose something else meanwhile
-    loc = { ...loc, label }; store.set('daylight.loc', JSON.stringify(loc)); renderPlace();
+    adopt({ ...places, list: places.list.map((p, i) => (i === places.current ? { ...p, label } : p)) }); renderPlace();
   } catch { /* keep "Your location" */ }
 }
 
@@ -310,7 +386,9 @@ async function pick(i: number): Promise<void> {
   searchCtl.cancel(); setStatus('Working out the time zone…');
   const place = await it.pick();
   if (!gate.isCurrent(token)) return; // a newer choice happened while this one was resolving
-  input.value = ''; setStatus(''); setLocation({ ...place, tz: validTz(place.tz) }); closePanel(true);
+  input.value = ''; setStatus(''); const chosen = { ...place, tz: validTz(place.tz) };
+  if (adding) { addFromPick(chosen, ($('place-name') as HTMLInputElement).value); setAdding(false); } else setLocation(chosen);
+  closePanel(true);
 }
 useLocation.addEventListener('click', () => {
   const token = gate.begin();
@@ -372,11 +450,6 @@ window.addEventListener('appinstalled', () => { installPrompt.installed(); insta
 installBtn.addEventListener('click', () => { void installPrompt.prompt().then(() => { installBtn.hidden = !installPrompt.available(); }); });
 
 // ---- start -------------------------------------------------------------------------------------------
-function savedPlace(): Place | null {
-  try { const s: unknown = JSON.parse(store.get('daylight.loc') ?? 'null'); return isSavedPlace(s) ? s : null; } catch { return null; }
-}
-const saved = savedPlace();
-if (saved) { loc = saved; located = true; }
 const tooltip = createTooltip({ onChange: open => { phaseWrap.toggleAttribute('data-open', open); phaseBtn.setAttribute('aria-expanded', String(open)); } });
 phaseWrap.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') tooltip.hoverIn(); });
 phaseWrap.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') tooltip.hoverOut(); });
@@ -394,9 +467,9 @@ function fitList(): void {
   list.style.setProperty('--list-max', `${listMaxHeight(vv ? { height: vv.height, offsetTop: vv.offsetTop } : { height: window.innerHeight, offsetTop: 0 }, list.getBoundingClientRect().top)}px`);
 }
 window.visualViewport?.addEventListener('resize', fitList); window.visualViewport?.addEventListener('scroll', fitList);
-(function tick(): void { setTimeout(() => { render(); weatherService.refreshIfStale(); wake.refresh(); void checkForUpdate(); tick(); }, 60_000 - (Date.now() % 60_000) + 25); })(); // on the minute, so the clock is never stale
+(function tick(): void { setTimeout(() => { render(); weatherService.refreshIfStale(); prefetchOthers(); wake.refresh(); void checkForUpdate(); tick(); }, 60_000 - (Date.now() % 60_000) + 25); })(); // on the minute, so the clock is never stale
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopLoop(); else { render(); wake.refresh(); } }); // render() redraws and restarts the loop
-wake.set(ambient); fit(); render(); hint.start();
+wake.set(ambient); renderDots(); renderPlacesPanel(); fit(); render(); hint.start();
 if (located) requestWeather();
 window.addEventListener('load', () => { void registerServiceWorker({ prod: import.meta.env.PROD, nav: navigator }); }, { once: true });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) weatherService.refreshIfStale(); });

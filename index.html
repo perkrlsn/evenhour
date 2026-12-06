@@ -38,6 +38,15 @@
     <ul id="list" class="list" role="listbox" aria-label="Matching places" hidden></ul>
   </div>
   <p id="status" class="status" role="status" aria-live="polite">Search any city, or type lat, lon</p>
+  <div id="places" class="places" hidden>
+    <span class="panel-title">Places</span>
+    <ul id="places-list" class="places-list"></ul>
+    <button id="add-place" class="add-place" type="button">Add a place</button>
+    <div id="add-form" class="add-form" hidden>
+      <input id="place-name" type="text" maxlength="24" placeholder="Name, such as Mum (optional)" autocomplete="off" aria-label="Name for the new place">
+      <button id="add-cancel" class="add-cancel" type="button">Cancel</button>
+    </div>
+  </div>
   <div class="opts">
     <label class="opt"><input id="wx-on" type="checkbox"> Weather</label>
     <span class="opt-group" role="radiogroup" aria-label="Temperature unit">
@@ -53,7 +62,7 @@
 </section>
 
 <main id="readout" class="readout">
-  <p id="place" class="place">London, United Kingdom · default</p>
+  <p id="place" class="place"><span id="place-text">London, United Kingdom · default</span><span id="dots" class="dots" hidden></span></p>
   <p id="clock" class="clock" aria-label="Local time">––:––</p>
   <p id="date" class="date">&nbsp;</p>
   <dl class="times">

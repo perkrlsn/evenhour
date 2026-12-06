@@ -64,3 +64,12 @@ test('in ambient mode nothing is shown in the ordinary layout first', () => {
   expect(head).toMatch(/<script>[^<]*daylight\.ambient[^<]*data-ambient[^<]*<\/script>/);
   expect(css).toMatch(/:root\[data-ambient\]:not\(\[data-sized\]\) \.readout\s*\{[^}]*visibility:\s*hidden/);
 });
+
+test('the readout hands sideways drags to the page and keeps pinch-zoom; the place dots live inside the place line without growing it', () => {
+  expect(css).toMatch(/\.readout \{[^}]*touch-action:\s*pan-y pinch-zoom/); expect(css).toMatch(/\.readout \{[^}]*user-select:\s*none/);
+  expect(rule(css, '.place')).toMatch(/position:\s*relative/); expect(rule(css, '.dots')).toMatch(/position:\s*absolute/);
+});
+
+test('the settings panel scrolls when it is taller than the screen, but never while suggestions must overlay the page', () => {
+  expect(css).toMatch(/\.panel \{[^}]*max-height:\s*calc\(var\(--vh\) - 76px\)[^}]*overflow-y:\s*auto/);
+});
