@@ -219,17 +219,21 @@ function removeAt(index: number): void {
   adopt(next); if (wasCurrent) { drag = null; scrub.reset(); render(); requestWeather(); }
 }
 function renderDots(): void {
-  const dots = $('dots'); dots.hidden = places.list.length < 2;
+  const dots = $('dots'), had = dots.contains(document.activeElement) ? Array.from(dots.children).indexOf(document.activeElement as Element) : -1; // keyboard focus must survive the rebuild
+  dots.hidden = places.list.length < 2;
   dots.replaceChildren(...places.list.map((p, i) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'dot'; b.setAttribute('aria-label', placeLine(p));
     if (i === places.current) b.setAttribute('aria-current', 'true');
     b.addEventListener('click', () => goToPlace(selectPlace(places, i)));
     return b;
   }));
+  if (had >= 0) (dots.children[Math.min(had, dots.children.length - 1)] as HTMLElement | undefined)?.focus({ preventScroll: true });
 }
 function renderPlacesPanel(): void {
+  const rows = $('places-list'), focused = document.activeElement, row = focused?.closest('#places-list li') ?? null, had = row ? Array.from(rows.children).indexOf(row) : -1;
+  const hadRemove = focused instanceof Element && focused.classList.contains('place-remove');
   $('places').hidden = !located;
-  $('places-list').replaceChildren(...places.list.map((p, i) => {
+  rows.replaceChildren(...places.list.map((p, i) => {
     const li = document.createElement('li'), pick = document.createElement('button'), remove = document.createElement('button');
     pick.type = remove.type = 'button'; pick.className = 'place-pick'; pick.textContent = placeLine(p); if (i === places.current) pick.setAttribute('aria-current', 'true');
     pick.addEventListener('click', () => { goToPlace(selectPlace(places, i)); closePanel(true); });
@@ -238,12 +242,16 @@ function renderPlacesPanel(): void {
     li.append(pick, remove); return li;
   }));
   ($('add-place') as HTMLButtonElement).disabled = places.list.length >= MAX_PLACES;
+  if (had >= 0) { // keep keyboard focus on the same row, on its × if that is where it was and it still works
+    const li = rows.children[Math.min(had, rows.children.length - 1)] as HTMLElement | undefined, remove = li?.querySelector<HTMLButtonElement>('.place-remove');
+    (hadRemove && remove && !remove.disabled ? remove : li?.querySelector<HTMLElement>('.place-pick'))?.focus({ preventScroll: true });
+  }
 }
 let adding = false; // the next city picked is added as another place
 function setAdding(on: boolean): void {
   adding = on; $('add-form').hidden = !on; $('add-place').hidden = on; useLocation.hidden = on;
   input.placeholder = on ? 'Search a city to add…' : 'Search a city…'; setStatus(on ? 'Search for the city to add.' : '');
-  if (on) $('place-name').focus({ preventScroll: true }); else ($('place-name') as HTMLInputElement).value = '';
+  if (on) $('place-name').focus({ preventScroll: true }); // the name comes first, above the search else ($('place-name') as HTMLInputElement).value = '';
 }
 $('add-place').addEventListener('click', () => setAdding(true));
 $('add-cancel').addEventListener('click', () => setAdding(false));
@@ -466,8 +474,8 @@ phaseBtn.addEventListener('click', () => tooltip.toggle());
 document.addEventListener('pointerdown', e => { if (!phaseWrap.contains(e.target as Node)) tooltip.closeAll(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') tooltip.escape(); });
 // The on-screen keyboard must cover the scene, not squeeze it: while the search box has focus, a height-only resize is the keyboard, so the canvas is left alone.
-window.addEventListener('resize', () => { if (shouldRefit(lastFit, pageSize(), document.activeElement === input)) requestAnimationFrame(fit); });
-input.addEventListener('blur', () => { if (shouldRefit(lastFit, pageSize(), false)) requestAnimationFrame(fit); });
+window.addEventListener('resize', () => { if (shouldRefit(lastFit, pageSize(), document.activeElement === input || document.activeElement === $('place-name'))) requestAnimationFrame(fit); });
+for (const field of [input, $('place-name')]) field.addEventListener('blur', () => { if (shouldRefit(lastFit, pageSize(), false)) requestAnimationFrame(fit); });
 /** Keep the suggestion list above the keyboard: its height follows the visible part of the screen. */
 function fitList(): void {
   const vv = window.visualViewport;
