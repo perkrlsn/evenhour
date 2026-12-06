@@ -155,8 +155,7 @@ button { font-family: inherit; }
   .opts { height: 48px; }
   .opt { min-height: 44px; }
   .list li { min-height: 48px; padding: 14px 12px; box-sizing: border-box; }
-  .install, .add-place { min-height: 44px; }
-  .places-list li { min-height: 44px; } .place-remove { width: 44px; height: 44px; }
+  .install,   .places-list li { min-height: 44px; } .place-remove { width: 44px; height: 44px; }
   }
 
 /* ---- ambient mode: left on in a room. More sky (--hf is set by the script), a large clock, date, place and one line. ---- */
@@ -185,8 +184,6 @@ button { font-family: inherit; }
 .place-remove { flex: none; width: 32px; height: 32px; background: none; border: 0; border-radius: 6px; color: var(--panel-dim); font: 400 18px/1 var(--font-text); cursor: pointer; }
 .place-remove:hover:not(:disabled), .place-remove:focus-visible { color: var(--panel-fg); background: color-mix(in srgb, var(--panel-fg) 12%, transparent); }
 .place-remove:disabled { opacity: .35; cursor: default; }
-.add-place { min-width: 140px; min-height: 32px; margin-top: 6px; padding: 0 12px; background: transparent; border: 2px solid var(--panel-fg); border-radius: 8px; color: var(--panel-fg); font: 400 16px/1 var(--font-text); cursor: pointer; }
-.add-place:disabled { opacity: .5; cursor: default; }
 
 :root[data-ambient]:not([data-sized]) .readout { visibility: hidden; } /* never the ordinary layout first: nothing may move */
 

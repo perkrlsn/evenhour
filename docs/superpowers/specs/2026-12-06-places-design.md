@@ -22,9 +22,10 @@ See what the time and weather is like where someone you love is, one swipe away.
 
 ## Managing places (settings)
 
-- The city search works as today: it changes the current place.
-- `Add a place` adds one more: search, then an optional name. Each place can be removed; the last one cannot.
-- Renaming is done by removing and adding again.
+- Searching for a city adds it and shows it. Places stay until you remove them; nothing replaces a place.
+- Your first place is added without questions. From the second on, the same search field asks for an optional name, and Enter adds it. A city you already have is just shown. At six, it asks you to remove one.
+- "Use my location" keeps one place of its own and updates it, rather than adding another each time.
+- Each place can be removed; the last one cannot. Renaming is done by removing and adding again.
 - Stored in `daylight.places`. An existing saved place becomes the first.
 
 ## Ambient mode

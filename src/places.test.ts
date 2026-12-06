@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { KV } from './weather/cache.ts';
-import { MAX_PLACES, addPlace, loadPlaces, placeLine, removePlace, replaceCurrent, savePlaces, selectPlace, stepPlace } from './places.ts';
+import { MAX_PLACES, addPlace, findPlace, loadPlaces, placeLine, removePlace, savePlaces, selectPlace, setHere, stepPlace } from './places.ts';
 import type { NamedPlace, Places } from './places.ts';
 
 const memory = (init: Record<string, string> = {}): KV & { data: Record<string, string> } => { const data = { ...init }; return { data, getItem: k => data[k] ?? null, setItem: (k, v) => { data[k] = v; } }; };
@@ -58,8 +58,24 @@ describe('changing the list', () => {
     const p = of('A', 'B', 'C'); expect(stepPlace(p, -1).current).toBe(2); expect(stepPlace({ ...p, current: 2 }, 1).current).toBe(0);
     expect(stepPlace(of('A'), 1).current).toBe(0); expect(selectPlace(p, 2).current).toBe(2); expect(selectPlace(p, 7)).toBe(p);
   });
-  test('replacing changes only the current place and drops its name', () => {
-    const p: Places = { list: [P('A', 'Aa'), P('B', 'Bb')], current: 1 }, q = replaceCurrent(p, P('New'));
-    expect(q.list[0]).toEqual(P('A', 'Aa')); expect(q.list[1]).toEqual(P('New'));
+  test('a place already in the list is found, even if the coordinates differ a little', () => {
+    const p = of('A', 'B'); expect(findPlace(p, { ...P('x'), lat: 59.32, lon: 18.12 })).toBe(0); expect(findPlace(p, { ...P('x'), lat: 51.5, lon: -0.1 })).toBe(-1);
+  });
+  test('the "here" place is updated by geolocation, never duplicated, and keeps its name', () => {
+    const here = (lat: number): NamedPlace => ({ lat, lon: 10, tz: 'Europe/Stockholm', label: 'Your location', here: true });
+    let p = addPlace(of('A'), here(50)); expect(p.list).toHaveLength(2);
+    const moved = setHere({ ...p, list: [p.list[0]!, { ...p.list[1]!, name: 'Me' }], current: 0 }, here(55));
+    expect(moved.list).toHaveLength(2); expect(moved.list[1]).toMatchObject({ lat: 55, here: true, name: 'Me' }); expect(moved.current).toBe(1);
+    p = setHere(of('A'), here(50)); expect(p.list).toHaveLength(2); expect(p.current).toBe(1);
+  });
+  test('geolocation at a place already in the list selects it; at the limit with no here place nothing changes', () => {
+    const near: NamedPlace = { lat: 59.31, lon: 18.08, tz: 'Europe/Stockholm', label: 'Your location', here: true };
+    expect(setHere({ ...of('A', 'B'), current: 1 }, near).current).toBe(0);
+    const full: Places = { list: Array.from({ length: MAX_PLACES }, (_, i) => ({ ...P('X' + i), lat: i * 10 })), current: 0 };
+    expect(setHere(full, { ...near, lat: 5, lon: 100 })).toBe(full);
+  });
+  test('the "here" mark survives saving and loading, and nothing else is let through', () => {
+    const kv = memory(); savePlaces(kv, { list: [{ ...P('A'), here: true }], current: 0 }); expect(loadPlaces(kv)!.list[0]!.here).toBe(true);
+    expect(loadPlaces(memory({ 'daylight.places': JSON.stringify({ list: [{ ...P('A'), here: 'yes', extra: 1 }], current: 0 }) }))!.list[0]).toEqual(P('A'));
   });
 });

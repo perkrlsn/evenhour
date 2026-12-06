@@ -25,7 +25,7 @@ import { createInstallPrompt, showIosHint } from './pwa/install.ts';
 import { FAIR, summary } from './weather/conditions.ts';
 import type { Forecast, Weather } from './weather/conditions.ts';
 import { forecastNote, snowLevelAt, weatherAt } from './weather/timeline.ts';
-import { MAX_PLACES, addPlace, loadPlaces, placeLine, removePlace, replaceCurrent, savePlaces, selectPlace, stepPlace } from './places.ts';
+import { MAX_PLACES, addPlace, findPlace, loadPlaces, placeLine, removePlace, savePlaces, selectPlace, setHere, stepPlace } from './places.ts';
 import type { NamedPlace, Places } from './places.ts';
 import { isPlaceSwipe } from './ui/swipe.ts';
 import { shouldCycle } from './ambient/cycle.ts';
@@ -43,7 +43,7 @@ const cog = $<HTMLButtonElement>('cog'), panel = $('panel'), input = $<HTMLInput
 const statusEl = $('status'), useLocation = $('use-location');
 const phaseWrap = document.querySelector<HTMLElement>('.phase-wrap')!, phaseBtn = $('phase-btn'), tip = $('moon-tip');
 const iconCtx = $<HTMLCanvasElement>('moon-icon').getContext('2d')!;
-const HINT = 'Search any city, or type lat, lon';
+const HINT = 'Add a city, or type lat, lon';
 
 const DEFAULT: Place = { lat: 51.51, lon: -0.13, tz: 'Europe/London', label: 'London, United Kingdom' };
 let places: Places = { list: [DEFAULT], current: 0 }, loc: NamedPlace = DEFAULT, located = false, snap: Snapshot | null = null; // the places you keep, the one shown, and whether it was chosen (not the default)
@@ -205,14 +205,22 @@ function render(): void {
 }
 /** Makes `next` the list of places: remembered, and shown in the dots and the settings. */
 function adopt(next: Places): void { places = next; loc = places.list[places.current]!; savePlaces(kv, places); renderDots(); renderPlacesPanel(); }
-/** The search and "use my location" change the place you are looking at. */
-function setLocation(next: Place): void { drag = null; scrub.reset(); located = true; adopt(replaceCurrent(places, next)); render(); requestWeather(); }
+/** Your first place: it replaces the London placeholder. */
+function startWith(first: NamedPlace): void { drag = null; scrub.reset(); located = true; adopt({ list: [first], current: 0 }); render(); requestWeather(); }
 let lastSwitch = Date.now(), lastTouch = 0; // for cycling through the places in ambient mode
 function goToPlace(next: Places): void { if (next === places) return; drag = null; scrub.reset(); lastSwitch = Date.now(); adopt(next); render(); requestWeather(); }
-function addFromPick(place: Place, name: string): void {
-  drag = null; scrub.reset();
-  adopt(addPlace(located ? places : { list: [], current: 0 }, { ...place, ...(name.trim() ? { name } : {}) })); located = true; // the default place is not a place you chose: the first one replaces it
-  render(); requestWeather();
+/** A city you picked is added to your places and shown; one you already have is just shown. Places stay until you remove them. */
+function addPicked(place: Place, name: string): void {
+  const same = findPlace(places, place);
+  goToPlace(same >= 0 ? selectPlace(places, same) : addPlace(places, { ...place, ...(name.trim() ? { name } : {}) }));
+}
+/** "Use my location": the place found that way is updated (not added again); the first one replaces the placeholder. False when there is no room. */
+function useHere(pos: { lat: number; lon: number }, beforeChange: () => void = () => undefined): boolean {
+  const here: NamedPlace = { ...pos, tz: browserTz(), label: 'Your location', here: true };
+  if (!located) { beforeChange(); startWith(here); return true; }
+  const next = setHere(places, here);
+  if (next === places) return false;
+  beforeChange(); goToPlace(next); return true;
 }
 function removeAt(index: number): void {
   const wasCurrent = index === places.current, next = removePlace(places, index); if (next === places) return;
@@ -243,26 +251,23 @@ function renderPlacesPanel(aboutToOpen = false): void {
     remove.addEventListener('click', () => removeAt(i));
     li.append(pick, remove); return li;
   }));
-  ($('add-place') as HTMLButtonElement).disabled = places.list.length >= MAX_PLACES;
   if (had >= 0) { // keep keyboard focus on the same row, on its × if that is where it was and it still works
     const li = rows.children[Math.min(had, rows.children.length - 1)] as HTMLElement | undefined, remove = li?.querySelector<HTMLButtonElement>('.place-remove');
     (hadRemove && remove && !remove.disabled ? remove : li?.querySelector<HTMLElement>('.place-pick'))?.focus({ preventScroll: true });
   }
 }
-/** Adding a place uses the one search field, a step at a time: first the city, then (optionally) a name. Nothing appears or moves. */
-let adding: { pending: Place | null } | null = null;
-function setAdding(on: boolean): void {
-  adding = on ? { pending: null } : null;
-  $('add-place').textContent = on ? 'Cancel' : 'Add a place'; useLocation.style.visibility = on ? 'hidden' : '';
-  input.value = ''; input.removeAttribute('maxlength'); input.placeholder = on ? 'Search a city to add…' : 'Search a city…'; renderList([]);
-  setStatus(on ? 'Search for the city to add.' : '');
-  if (on) input.focus({ preventScroll: true });
+const FULL = 'Six places is the most. Remove one first.'; // MAX_PLACES
+/** A city picked while you already have a place: the same search field asks for an optional name, then adds it. Nothing appears or moves. */
+let naming: Place | null = null;
+function setNaming(place: Place | null): void {
+  naming = place; input.value = ''; renderList([]);
+  if (place) { input.maxLength = 24; input.placeholder = 'Name it, such as Mum'; setStatus(`Adding ${place.label.split(',')[0]}. Type a name, or press Enter.`); input.focus({ preventScroll: true }); }
+  else { input.removeAttribute('maxlength'); input.placeholder = 'Search a city…'; setStatus(''); }
 }
-function finishAdding(): void {
-  if (!adding?.pending) return;
-  const place = adding.pending, name = input.value; setAdding(false); closePanel(true); addFromPick(place, name); // close first, then change the places
+function finishNaming(): void {
+  if (!naming) return;
+  const place = naming, name = input.value; setNaming(null); closePanel(true); addPicked(place, name); // close first, then change the places
 }
-$('add-place').addEventListener('click', () => setAdding(adding === null));
 
 // A sideways swipe on the sea moves to the next or previous place. On the sky, a drag moves time instead.
 let swipe: { id: number; x: number; y: number } | null = null;
@@ -321,13 +326,13 @@ function openPanel(focusInput = true): void {
 }
 function closePanel(returnFocus: boolean): void {
   panel.removeAttribute('data-open'); panel.setAttribute('inert', ''); cog.setAttribute('aria-expanded', 'false');
-  searchCtl.cancel(); renderList([]); if (adding) setAdding(false); else setStatus(''); if (returnFocus) cog.focus({ preventScroll: true });
+  searchCtl.cancel(); renderList([]); if (naming) setNaming(null); else setStatus(''); if (returnFocus) cog.focus({ preventScroll: true });
 }
 cog.addEventListener('click', () => (isOpen() ? closePanel(true) : openPanel()));
 document.addEventListener('pointerdown', e => { if (isOpen() && !panel.contains(e.target as Node) && !cog.contains(e.target as Node)) closePanel(false); });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !isOpen()) return;
-  if (adding) setAdding(false); // back out of adding first
+  if (naming) setNaming(null); // back out of naming first
   else if (!list.hidden) { searchCtl.cancel(); renderList([]); } else closePanel(true);
 });
 
@@ -346,8 +351,9 @@ async function nameNearestCity(lat: number, lon: number): Promise<void> {
     const res = await fetch(new URL(gridFile(gridKey(lat, lon)), document.baseURI));
     if (!res.ok) return; // 404: no cities in that cell
     const label = nearLabel(nearestCity((await res.json()) as NearRow[], lat, lon));
-    if (label === 'Your location' || loc.lat !== lat || loc.lon !== lon || loc.label !== 'Your location') return; // the user chose something else meanwhile
-    adopt({ ...places, list: places.list.map((p, i) => (i === places.current ? { ...p, label } : p)) }); renderPlace();
+    const at = places.list.findIndex(p => p.here === true && p.label === 'Your location' && p.lat === lat && p.lon === lon); // it may not be the place shown any more
+    if (label === 'Your location' || at < 0) return;
+    adopt({ ...places, list: places.list.map((p, i) => (i === at ? { ...p, label } : p)) }); renderPlace();
   } catch { /* keep "Your location" */ }
 }
 
@@ -384,7 +390,7 @@ const searchCtl = createSearchController<CityResult>({
   onError: () => { renderList([]); setStatus('Search is unavailable right now.', true); }
 });
 input.addEventListener('input', () => {
-  if (adding?.pending) return; // typing a name, not searching
+  if (naming) return; // typing a name, not searching
   const text = input.value.trim();
   searchCtl.cancel(); renderList([]); setStatus(''); // stale suggestions never stay pickable while typing
   if (!text) return;
@@ -399,7 +405,7 @@ input.addEventListener('input', () => {
 input.addEventListener('keydown', e => {
   if (e.key === 'ArrowDown') { e.preventDefault(); setActive(active + 1); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(active < 0 ? options.length - 1 : active - 1); }
-  else if (e.key === 'Enter' && adding?.pending) { e.preventDefault(); finishAdding(); }
+  else if (e.key === 'Enter' && naming) { e.preventDefault(); finishNaming(); }
   else if (e.key === 'Enter') { e.preventDefault(); if (options.length) void pick(active < 0 ? 0 : active); }
 });
 async function pick(i: number): Promise<void> {
@@ -409,17 +415,16 @@ async function pick(i: number): Promise<void> {
   const place = await it.pick();
   if (!gate.isCurrent(token)) return; // a newer choice happened while this one was resolving
   input.value = ''; setStatus(''); const chosen = { ...place, tz: validTz(place.tz) };
-  if (adding) { // the city is chosen: the same field now asks for an optional name
-    adding.pending = chosen; renderList([]); input.value = ''; input.maxLength = 24; input.placeholder = 'Name it, such as Mum';
-    setStatus(`Adding ${chosen.label.split(',')[0]}. Type a name, or press Enter.`); input.focus({ preventScroll: true }); return;
-  }
-  setLocation(chosen); closePanel(true);
+  if (!located) { startWith(chosen); closePanel(true); return; } // the first place is yours: no questions
+  if (findPlace(places, chosen) >= 0) { addPicked(chosen, ''); closePanel(true); return; } // already there: just show it
+  if (places.list.length >= MAX_PLACES) { setStatus(FULL, true); return; }
+  setNaming(chosen);
 }
 useLocation.addEventListener('click', () => {
   const token = gate.begin();
   setStatus('Locating…');
   locate(navigator.geolocation).then(
-    pos => { if (!gate.isCurrent(token)) return; setStatus(''); setLocation({ ...pos, tz: browserTz(), label: 'Your location' }); void nameNearestCity(pos.lat, pos.lon); closePanel(true); },
+    pos => { if (!gate.isCurrent(token)) return; if (!useHere(pos, () => { setStatus(''); closePanel(true); })) { setStatus(FULL, true); return; } void nameNearestCity(pos.lat, pos.lon); },
     () => { if (gate.isCurrent(token)) setStatus('Couldn’t get your location. Search for a city instead.', true); }
   );
 });
@@ -507,7 +512,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) weat
 if (!located) { // First visit: ask the browser once. Anything the user chooses meanwhile wins over the result.
   const started = gate.snapshot();
   locate(navigator.geolocation).then(
-    pos => { if (gate.isUnchanged(started)) { setLocation({ ...pos, tz: browserTz(), label: 'Your location' }); void nameNearestCity(pos.lat, pos.lon); } },
+    pos => { if (gate.isUnchanged(started)) { useHere(pos); void nameNearestCity(pos.lat, pos.lon); } },
     () => { if (gate.isUnchanged(started)) { openPanel(false); setStatus('Location unavailable. Search for your city.'); requestWeather(); } }
   );
 }
