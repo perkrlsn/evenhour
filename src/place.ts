@@ -9,8 +9,8 @@ export function parseCoords(text: string): Coords | null {
   const m = COORDS.exec(text);
   if (!m) return null;
   const lat = parseFloat(m[1]!), lon = parseFloat(m[2]!);
-  if (lat < -90 || lat > 90) return { ok: false, error: 'Latitude must be between -90 and 90.' };
-  if (lon < -180 || lon > 180) return { ok: false, error: 'Longitude must be between -180 and 180.' };
+  if (lat < -90 || lat > 90) return { ok: false, error: 'Latitude is -90 to 90.' };
+  if (lon < -180 || lon > 180) return { ok: false, error: 'Longitude is -180 to 180.' };
   return { ok: true, lat, lon };
 }
 

@@ -20,6 +20,7 @@
 <div id="vh-probe" aria-hidden="true"></div>
 <canvas id="sky" aria-hidden="true"></canvas>
 <div id="night" aria-hidden="true"></div>
+<div id="scrub-hint" class="scrub-hint" role="note"><span>Drag the sky to move through time</span><span class="hint-keys">or use the arrow keys</span></div>
 
 <button id="cog" class="cog" type="button" aria-label="Settings" aria-expanded="false" aria-controls="panel">
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -29,7 +30,10 @@
 </button>
 
 <section id="panel" class="panel" aria-label="Settings" inert>
-  <label class="panel-title" for="q">Add a city</label>
+  <div class="panel-head">
+    <label class="panel-title" for="q">Add a city</label>
+    <p id="status" class="status" role="status" aria-live="polite">or type lat, lon</p>
+  </div>
   <div class="field">
     <input id="q" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="list" placeholder="Search a city…" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button id="use-location" class="locate" type="button" aria-label="Use my location" title="Use my location">
@@ -37,7 +41,6 @@
     </button>
     <ul id="list" class="list" role="listbox" aria-label="Matching places" hidden></ul>
   </div>
-  <p id="status" class="status" role="status" aria-live="polite">Or type lat, lon</p>
   <div id="places" class="places" hidden>
     <span class="panel-title">Places</span>
     <ul id="places-list" class="places-list"></ul>
@@ -72,7 +75,6 @@
       <span id="phase-text">&nbsp;</span>
       <span class="info" aria-hidden="true">i</span>
     </button>
-    <p id="scrub-hint" class="scrub-hint">Drag the sky to move through time</p>
     <p id="ambient-line" class="ambient-line"></p>
     <div id="scrub-bar" class="scrub-bar"><span id="scrub-day">Today</span><span aria-hidden="true">·</span><button id="scrub-now" type="button">Back to now</button></div>
     <div id="moon-tip" class="tip" role="tooltip"></div>

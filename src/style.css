@@ -72,15 +72,18 @@ button { font-family: inherit; }
 /* ---- moon phase line + tooltip ---- */
 .phase-wrap { position: relative; margin-top: calc(var(--t-time) * .8); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; }
 .phase-wrap > :not(.tip) { grid-area: 1 / 1; } /* one box, several contents: switching never moves anything */
-.scrub-hint { margin: 0; height: 2.2em; line-height: 2.2em; font-size: var(--t-prose); color: var(--dim); white-space: nowrap; visibility: hidden; }
-.phase-wrap[data-hint] .phase { visibility: hidden; }
-.phase-wrap[data-hint] .scrub-hint { visibility: visible; }
+/* the first-visit hint: a small panel in the sky, where the drag works (it is the tooltip's dark glass, so its text is AAA on any sky) */
+.scrub-hint { position: fixed; z-index: 5; left: 50%; top: calc(var(--hf) * var(--vh) * .4); transform: translate(-50%, -50%); box-sizing: border-box; width: max-content; max-width: min(88vw, 20em); padding: 10px 16px; border-radius: 12px; text-align: center;
+  background: var(--panel-solid); color: var(--panel-fg); border: 1px solid var(--panel-border); box-shadow: 0 8px 28px rgba(0, 0, 0, .3); font: 400 var(--t-prose)/1.4 var(--font-text);
+  opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; pointer-events: none; }
+:root[data-hint] .scrub-hint { opacity: 1; visibility: visible; }
+.hint-keys { display: block; margin-top: 2px; color: var(--panel-dim); font-size: .8em; }
+@media (pointer: coarse) { .hint-keys { display: none; } }
 .scrub-bar { display: flex; align-items: center; justify-content: center; gap: .6em; height: 2.2em; font-size: var(--t-prose); color: var(--dim); white-space: nowrap; visibility: hidden; }
 .scrub-bar button { height: 100%; padding: 0 .4em; background: none; border: 0; color: var(--fg); font: inherit; text-decoration: underline; cursor: pointer; }
 .scrub-bar button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .phase-wrap[data-scrubbed] .phase { visibility: hidden; }
 .phase-wrap[data-scrubbed] .scrub-bar { visibility: visible; }
-.phase-wrap[data-scrubbed] .scrub-hint { visibility: hidden; }
 .phase { display: grid; grid-template-columns: var(--icon) minmax(0, 1fr) 1.4em; align-items: center; column-gap: .6em; text-align: center; width: min(100%, 19em); height: 2.2em; padding: 0 .4em; background: none; border: 0; color: var(--dim); font: 400 var(--t-prose)/1 var(--font-text); cursor: pointer; max-width: 100%; }
 .phase-wrap[data-event] .phase,
 .phase:hover, .phase:focus-visible, .phase[aria-expanded="true"] { color: var(--fg); }
@@ -124,7 +127,9 @@ button { font-family: inherit; }
 .list li { padding: 8px 10px; border-radius: 6px; font-size: 16px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .list li[aria-selected="true"], .list li:hover { background: var(--panel-hover); }
 /* One reserved line that is always useful: the hint, until something needs saying (errors replace it in place). */
-.status { margin: 8px 0 0; height: 20px; line-height: 20px; font-size: 16px; color: var(--panel-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.panel-head { display: flex; align-items: center; gap: 12px; height: 20px; margin-bottom: 6px; } /* the heading and the one-line status share a row: nothing moves when a message appears */
+.panel-head .panel-title { flex: none; margin: 0; }
+.status { flex: 1; min-width: 0; margin: 0; height: 20px; line-height: 20px; font-size: 16px; text-align: right; color: var(--panel-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status.error { color: var(--panel-err); }
 .opts { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 32px; margin-top: 8px; font-size: 16px; color: var(--panel-fg); }
 .opt-group { display: flex; gap: 12px; }

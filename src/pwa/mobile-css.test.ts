@@ -73,3 +73,11 @@ test('the readout hands sideways drags to the page and keeps pinch-zoom; the pla
 test('the settings panel scrolls when it is taller than the screen, but never while suggestions must overlay the page', () => {
   expect(css).toMatch(/\.panel \{[^}]*max-height:\s*calc\(var\(--vh\) - 76px\)[^}]*overflow-y:\s*auto/);
 });
+
+test('the scrubbing hint is a panel in the sky: it takes no space, never a tap, reads in the panel colours, and shows the keys only with a mouse', () => {
+  const r = rule(css, '.scrub-hint');
+  expect(r).toMatch(/position:\s*fixed/); expect(r).toMatch(/pointer-events:\s*none/); expect(r).toMatch(/background:\s*var\(--panel-solid\)/); expect(r).toMatch(/color:\s*var\(--panel-fg\)/);
+  expect(css).toMatch(/:root\[data-hint\] \.scrub-hint\s*\{[^}]*visibility:\s*visible/);
+  expect(css).toMatch(/@media \(pointer: coarse\) \{ \.hint-keys \{ display: none/);
+  expect(css).not.toMatch(/\.phase-wrap\[data-hint\]/); // it no longer takes the moon line's place
+});

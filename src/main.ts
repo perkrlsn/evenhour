@@ -43,7 +43,7 @@ const cog = $<HTMLButtonElement>('cog'), panel = $('panel'), input = $<HTMLInput
 const statusEl = $('status'), useLocation = $('use-location');
 const phaseWrap = document.querySelector<HTMLElement>('.phase-wrap')!, phaseBtn = $('phase-btn'), tip = $('moon-tip');
 const iconCtx = $<HTMLCanvasElement>('moon-icon').getContext('2d')!;
-const HINT = 'Or type lat, lon';
+const HINT = 'or type lat, lon';
 
 const DEFAULT: Place = { lat: 51.51, lon: -0.13, tz: 'Europe/London', label: 'London, United Kingdom' };
 let places: Places = { list: [DEFAULT], current: 0 }, loc: NamedPlace = DEFAULT, located = false, snap: Snapshot | null = null; // the places you keep, the one shown, and whether it was chosen (not the default)
@@ -256,12 +256,12 @@ function renderPlacesPanel(aboutToOpen = false): void {
     (hadRemove && remove && !remove.disabled ? remove : li?.querySelector<HTMLElement>('.place-pick'))?.focus({ preventScroll: true });
   }
 }
-const FULL = 'Six places is the most. Remove one first.'; // MAX_PLACES
+const FULL = 'Six at most: remove one.'; // MAX_PLACES
 /** A city picked while you already have a place: the same search field asks for an optional name, then adds it. Nothing appears or moves. */
 let naming: Place | null = null;
 function setNaming(place: Place | null): void {
   naming = place; input.value = ''; renderList([]);
-  if (place) { input.maxLength = 24; input.placeholder = 'Name it, such as Mum'; setStatus(`Adding ${place.label.split(',')[0]}. Type a name, or press Enter.`); input.focus({ preventScroll: true }); }
+  if (place) { input.maxLength = 24; input.placeholder = 'Name it, such as Mum'; setStatus(`Name for ${place.label.split(',')[0]}? Enter adds.`); input.focus({ preventScroll: true }); }
   else { input.removeAttribute('maxlength'); input.placeholder = 'Search a city…'; setStatus(''); }
 }
 function finishNaming(): void {
@@ -288,8 +288,7 @@ for (const type of ['pointerup', 'pointercancel'] as const) document.addEventLis
 // ---- moving through time ------------------------------------------------------------------------------
 let renderQueued = false;
 const scrub = createScrub({ onChange: () => { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; render(); }); } }); // at most one redraw a frame
-const hint = createHint({ kv, visible: () => !document.hidden && !isOpen() && !ambient, onChange: shown => phaseWrap.toggleAttribute('data-hint', shown) });
-if (!matchMedia('(pointer: coarse)').matches && matchMedia('(pointer: fine)').matches) $('scrub-hint').textContent = 'Use ← → to move through time';
+const hint = createHint({ kv, visible: () => !document.hidden && !isOpen() && !ambient, onChange: shown => document.documentElement.toggleAttribute('data-hint', shown) });
 let drag: { id: number; x: number; y: number; from: number; active: boolean } | null = null;
 canvas.addEventListener('pointerdown', e => {
   if (!e.isPrimary || e.button !== 0 || isOpen() || e.clientY >= size.horizon * pageSize().h) return; // the sky only; a tap that closes the panel does nothing else
@@ -361,7 +360,8 @@ interface Option { label: string; pick: () => Promise<Place> }
 let options: Option[] = [], active = -1;
 const gate = createChoiceGate(); // user choices beat slower automatic ones (geolocation); the latest choice wins
 
-function setStatus(message: string, isError = false): void { statusEl.textContent = message || HINT; statusEl.classList.toggle('error', isError); }
+/** One short line beside the heading (about 26 characters fit; the full text is also the tooltip). */
+function setStatus(message: string, isError = false): void { statusEl.textContent = statusEl.title = message || HINT; statusEl.title = message; statusEl.classList.toggle('error', isError); }
 function renderList(items: Option[]): void {
   options = items; active = -1; list.textContent = '';
   items.forEach((it, i) => {
@@ -386,8 +386,8 @@ const cityOption = (c: CityResult): Option => ({ label: c.label, pick: async () 
 const searchCtl = createSearchController<CityResult>({
   search: (text, signal) => cities.search(text, 8, signal),
   onResults: items => renderList(items.map(cityOption)),
-  onNone: text => { renderList([]); setStatus(`No place found for “${text}”.`); },
-  onError: () => { renderList([]); setStatus('Search is unavailable right now.', true); }
+  onNone: text => { renderList([]); setStatus('No place found.'); },
+  onError: () => { renderList([]); setStatus('Search unavailable.', true); }
 });
 input.addEventListener('input', () => {
   if (naming) return; // typing a name, not searching
@@ -411,7 +411,7 @@ input.addEventListener('keydown', e => {
 async function pick(i: number): Promise<void> {
   const it = options[i]; if (!it) return;
   const token = gate.begin();
-  searchCtl.cancel(); setStatus('Working out the time zone…');
+  searchCtl.cancel(); setStatus('Finding the time zone…');
   const place = await it.pick();
   if (!gate.isCurrent(token)) return; // a newer choice happened while this one was resolving
   input.value = ''; setStatus(''); const chosen = { ...place, tz: validTz(place.tz) };
@@ -425,7 +425,7 @@ useLocation.addEventListener('click', () => {
   setStatus('Locating…');
   locate(navigator.geolocation).then(
     pos => { if (!gate.isCurrent(token)) return; if (!useHere(pos, () => { setStatus(''); closePanel(true); })) { setStatus(FULL, true); return; } void nameNearestCity(pos.lat, pos.lon); },
-    () => { if (gate.isCurrent(token)) setStatus('Couldn’t get your location. Search for a city instead.', true); }
+    () => { if (gate.isCurrent(token)) setStatus('No location. Search a city.', true); }
   );
 });
 
@@ -513,6 +513,6 @@ if (!located) { // First visit: ask the browser once. Anything the user chooses 
   const started = gate.snapshot();
   locate(navigator.geolocation).then(
     pos => { if (gate.isUnchanged(started)) { useHere(pos); void nameNearestCity(pos.lat, pos.lon); } },
-    () => { if (gate.isUnchanged(started)) { openPanel(false); setStatus('Location unavailable. Search for your city.'); requestWeather(); } }
+    () => { if (gate.isUnchanged(started)) { openPanel(false); setStatus('No location. Search a city.'); requestWeather(); } }
   );
 }
