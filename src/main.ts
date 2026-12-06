@@ -28,6 +28,7 @@ import { forecastNote, snowLevelAt, weatherAt } from './weather/timeline.ts';
 import { MAX_PLACES, addPlace, loadPlaces, placeLine, removePlace, replaceCurrent, savePlaces, selectPlace, stepPlace } from './places.ts';
 import type { NamedPlace, Places } from './places.ts';
 import { isPlaceSwipe } from './ui/swipe.ts';
+import { shouldCycle } from './ambient/cycle.ts';
 import { almanac } from './almanac.ts';
 import { NIGHT_MAX, ambientHorizon, ambientSizes, burnInOffset, nextSunLine, nightLevel, nightText } from './ambient/view.ts';
 import { createReveal, createWakeLock, isNewVersion, mayReload } from './ambient/stay.ts';
@@ -206,7 +207,8 @@ function render(): void {
 function adopt(next: Places): void { places = next; loc = places.list[places.current]!; savePlaces(kv, places); renderDots(); renderPlacesPanel(); }
 /** The search and "use my location" change the place you are looking at. */
 function setLocation(next: Place): void { drag = null; scrub.reset(); located = true; adopt(replaceCurrent(places, next)); render(); requestWeather(); }
-function goToPlace(next: Places): void { if (next === places) return; drag = null; scrub.reset(); adopt(next); render(); requestWeather(); }
+let lastSwitch = Date.now(), lastTouch = 0; // for cycling through the places in ambient mode
+function goToPlace(next: Places): void { if (next === places) return; drag = null; scrub.reset(); lastSwitch = Date.now(); adopt(next); render(); requestWeather(); }
 function addFromPick(place: Place, name: string): void {
   drag = null; scrub.reset();
   adopt(addPlace(located ? places : { list: [], current: 0 }, { ...place, ...(name.trim() ? { name } : {}) })); located = true; // the default place is not a place you chose: the first one replaces it
@@ -427,7 +429,7 @@ function setAmbient(on: boolean): void {
 }
 ambientBox.checked = ambient;
 ambientBox.addEventListener('change', () => setAmbient(ambientBox.checked));
-for (const type of ['pointerdown', 'keydown'] as const) document.addEventListener(type, () => { lastInput = Date.now(); if (ambient) { reveal.poke(); wake.refresh(); } }, true);
+for (const type of ['pointerdown', 'keydown'] as const) document.addEventListener(type, () => { lastInput = lastTouch = Date.now(); if (ambient) { reveal.poke(); wake.refresh(); } }, true);
 
 /** A page that is never reloaded would run an old version for ever: look now and then, and reload when nobody is there. */
 async function checkForUpdate(): Promise<void> {
@@ -441,6 +443,11 @@ async function checkForUpdate(): Promise<void> {
   }
   if (mayReload({ newer, idleMs: Date.now() - lastInput, online: navigator.onLine, busy: isOpen() || scrub.moment() !== null, windowFullscreen: document.fullscreenElement !== null })) location.reload();
 }
+
+/** With two or more places, ambient mode shows each in turn: a minute each, paused five minutes after a touch. */
+setInterval(() => {
+  if (shouldCycle({ ambient, count: places.list.length, sinceSwitchMs: Date.now() - lastSwitch, sinceTouchMs: Date.now() - lastTouch, hidden: document.hidden })) goToPlace(stepPlace(places, 1));
+}, 5000);
 
 // ---- install hints ------------------------------------------------------------------------------------
 const installPrompt = createInstallPrompt(), installBtn = $<HTMLButtonElement>('install'), iosHint = $('ios-hint');

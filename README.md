@@ -25,6 +25,7 @@
 - **Any place:** search any of ~70,000 cities (accents optional), type `lat, lon`, or use your location. Geolocated places are named `Near <city>`.
 - **°C or °F**.
 - **Almanac:** on special days the moon line says so, such as a meteor shower or the shortest day.
+- **Places:** keep a few places and swipe the water to see what it is like there.
 - **Ambient mode:** a quiet, full-screen view to leave on at home. Switch it on in settings.
 - **Time travel:** drag the sky, or use the arrow keys, to see today and tomorrow.
 
